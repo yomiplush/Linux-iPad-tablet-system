@@ -17,7 +17,7 @@ python=${FOXPEN_GUI_PYTHON:-/usr/bin/python3}
 
 case "${1:-}" in
     --uninstall)
-        rm -rf "$app" "$apps/foxpen.desktop" "$icons/foxpen.svg"
+        rm -rf "$app" "$apps/dev.yomiplush.FoxPen.desktop" "$apps/foxpen.desktop" "$icons/foxpen.svg"
         echo "FoxPen USB を消しました（設定は ~/.config/foxpen に残っています）"
         exit 0
         ;;
@@ -58,7 +58,9 @@ else
 fi
 printf '%s\n' "$backend" > "$app/backend-python"
 
-cat > "$apps/foxpen.desktop" <<DESKTOP
+# 窓とメニューを結びつけるため、desktop entry の名前はアプリ ID に合わせる。
+rm -f "$apps/foxpen.desktop"
+cat > "$apps/dev.yomiplush.FoxPen.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=FoxPen USB
@@ -75,10 +77,10 @@ Keywords=ipad;tablet;pen;stylus;krita;drawing;
 StartupNotify=true
 StartupWMClass=dev.yomiplush.FoxPen
 DESKTOP
-chmod 644 "$apps/foxpen.desktop"
+chmod 644 "$apps/dev.yomiplush.FoxPen.desktop"
 
 if command -v desktop-file-validate >/dev/null; then
-    desktop-file-validate "$apps/foxpen.desktop"
+    desktop-file-validate "$apps/dev.yomiplush.FoxPen.desktop"
 fi
 if command -v update-desktop-database >/dev/null; then
     update-desktop-database "$apps" >/dev/null 2>&1 || true

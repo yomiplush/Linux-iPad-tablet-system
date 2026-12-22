@@ -491,7 +491,7 @@ def self_test():
         add(False, 'python-evdev', 'install.sh が uv で venv に入れる（probe は動く）')
     add(os.access(UINPUT, os.W_OK), f'{UINPUT} へ書き込み', 'probe なら不要')
     apps = os.environ.get('XDG_DATA_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'share')
-    entry = os.path.join(apps, 'applications', 'foxpen.desktop')
+    entry = os.path.join(apps, 'applications', 'dev.yomiplush.FoxPen.desktop')
     add(os.path.exists(entry), 'desktop entry', 'install.sh をやり直す')
     for ok, label, hint in rows:
         print(f'{"OK " if ok else "NG "} {label}' + (f'  → {hint}' if not ok else ''))
@@ -499,6 +499,9 @@ def self_test():
 
 
 def main():
+    # ウィンドウの app_id を .desktop と同じにして、メニューと結びつける。
+    GLib.set_prgname(APP_ID)
+    GLib.set_application_name('FoxPen USB')
     parser = argparse.ArgumentParser(description='FoxPen USB の GUI')
     parser.add_argument('--self-test', action='store_true', help='表示なしで依存を調べる')
     parser.add_argument('--demo', action='store_true', help='画面確認用の表示で開く')
