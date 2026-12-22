@@ -7,8 +7,11 @@ import builtins
 import contextlib
 import io
 import os
+import socket
+import struct
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -53,6 +56,43 @@ def fake_path(directory):
     return directory + os.pathsep + os.environ['PATH']
 
 
+class WifiPad:
+    """iPad 側の最小の相手。TCP で FOX1 と OK を返す。"""
+
+    def __init__(self, code='123456', frames=3):
+        self.code = code
+        self.frames = frames
+        self.server = socket.socket()
+        self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.server.bind(('127.0.0.1', 0))
+        self.server.listen(1)
+        self.port = self.server.getsockname()[1]
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
+
+    def _serve(self):
+        try:
+            conn, _ = self.server.accept()
+        except OSError:
+            return
+        with conn:
+            handle = conn.makefile('rwb')
+            handle.write(f'FOX1 {self.code}\n'.encode())
+            handle.flush()
+            for _ in range(self.frames):
+                head = handle.read(4)
+                if len(head) < 4:
+                    break
+                size = struct.unpack('!I', head)[0]
+                if len(handle.read(size)) < size:
+                    break
+                handle.write(b'OK\nP 0.5 0.5 1 1\nP 0.5 0.5 0 0\n')
+                handle.flush()
+
+    def close(self):
+        self.server.close()
+
+
 class RunTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -69,6 +109,25 @@ class RunTests(unittest.TestCase):
         self.assertIn(f.REASONS['eof'], err.getvalue())
         self.assertIn('Streaming eDP-1 1920x1080', out.getvalue())
         self.assertEqual(out.getvalue().count('16384 16384 4095 1'), 3, '3 枚ぶんの入力を受けた')
+
+    def test_wifi_round_trip(self):
+        pad = WifiPad()
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            env = {'PATH': fake_path(directory)}
+            with patch.dict(os.environ, env), \
+                    patch.object(builtins, 'input', return_value='123456'), \
+                    contextlib.redirect_stdout(out):
+                code = f.run(['--probe', '--transport', 'wifi', '--host', '127.0.0.1',
+                              '--port', str(pad.port), '--fps', '60'])
+        pad.close()
+        self.assertEqual(code, f.EXIT_LINK, out.getvalue())
+        self.assertIn('Wi-Fi 127.0.0.1', out.getvalue())
+        self.assertIn('16384 16384 4095 1', out.getvalue())
+
+    def test_wifi_requires_host(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            f.options(['--transport', 'wifi'])
 
     def test_wrong_code(self):
         with patch.dict(os.environ, self.env), \

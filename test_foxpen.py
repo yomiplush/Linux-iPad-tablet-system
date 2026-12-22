@@ -109,28 +109,27 @@ class LinkTests(unittest.TestCase):
         self.assertEqual(link.reason, 'ack')
 
 
-class FakeProc:
-    """stream() 用の最小の相手。実プロセスは起動しない。"""
+class FakeChannel:
+    """stream() 用の最小の相手。実プロセスもソケットも使わない。"""
 
     def __init__(self, alive=True):
-        read_fd, write_fd = os.pipe()
-        os.set_blocking(write_fd, False)
-        self.stdin = os.fdopen(write_fd, 'wb')
-        self.read_fd = read_fd
-        self.alive = alive
+        self._alive = alive
+        self.sent = []
+        self.closed = False
 
-    def poll(self):
-        return None if self.alive else 0
+    def alive(self):
+        return self._alive
+
+    def send(self, payload, timeout):
+        self.sent.append(payload)
 
     def close(self):
-        self.stdin.close()
-        os.close(self.read_fd)
+        self.closed = True
 
 
 class StreamTests(unittest.TestCase):
     def setUp(self):
-        self.proc = FakeProc()
-        self.addCleanup(self.proc.close)
+        self.channel = FakeChannel()
         self.args = f.options([])
         self.args.write_timeout = 0.5
         self.stats = f.Stats()
@@ -139,35 +138,35 @@ class StreamTests(unittest.TestCase):
         link = f.Link(io.BytesIO(b''), None, 1)
         self.args.ack_timeout = 0.05
         with patch.object(f.sp, 'check_output', return_value=JPEG):
-            f.stream(self.proc, link, 'DP-1', self.args, self.stats)
+            f.stream(self.channel, link, 'DP-1', self.args, self.stats)
         self.assertEqual(link.reason, 'ack')
         self.assertEqual(self.stats.frames, 1)
 
     def test_peer_exit(self):
-        self.proc.alive = False
+        self.channel._alive = False
         link = f.Link(io.BytesIO(b''), None, 1)
         with patch.object(f.sp, 'check_output', return_value=JPEG):
-            f.stream(self.proc, link, 'DP-1', self.args, self.stats)
+            f.stream(self.channel, link, 'DP-1', self.args, self.stats)
         self.assertEqual(link.reason, 'peer')
 
     def test_capture_failure(self):
         link = f.Link(io.BytesIO(b''), None, 1)
         error = f.sp.CalledProcessError(1, ['grim'])
         with patch.object(f.sp, 'check_output', side_effect=error):
-            f.stream(self.proc, link, 'DP-1', self.args, self.stats)
+            f.stream(self.channel, link, 'DP-1', self.args, self.stats)
         self.assertEqual(link.reason, 'capture')
 
     def test_broken_jpeg_is_capture(self):
         link = f.Link(io.BytesIO(b''), None, 1)
         with patch.object(f.sp, 'check_output', return_value=b'not a jpeg'):
-            f.stream(self.proc, link, 'DP-1', self.args, self.stats)
+            f.stream(self.channel, link, 'DP-1', self.args, self.stats)
         self.assertEqual(link.reason, 'capture')
 
     def test_write_timeout(self):
         link = f.Link(io.BytesIO(b''), None, 1)
         with patch.object(f.sp, 'check_output', return_value=JPEG), \
-                patch.object(f, 'write_frame', side_effect=TimeoutError):
-            f.stream(self.proc, link, 'DP-1', self.args, self.stats)
+                patch.object(self.channel, 'send', side_effect=TimeoutError):
+            f.stream(self.channel, link, 'DP-1', self.args, self.stats)
         self.assertEqual(link.reason, 'write')
 
 
@@ -248,6 +247,58 @@ class OutputTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as caught:
                 f.monitor()
         self.assertIn('niri', str(caught.exception))
+
+class LocalnetTests(unittest.TestCase):
+    def test_allowed(self):
+        for host in ('192.168.2.23', '10.0.0.5', '172.20.1.9', '127.0.0.1',
+                     '100.113.121.112', 'fe80::1', 'fd7a:115c:a1e0::1', 'ipad.local'):
+            self.assertTrue(f.localnet(host), host)
+
+    def test_rejected(self):
+        for host in ('8.8.8.8', 'example.com', '::1a2b', '', '1.1.1.1'):
+            self.assertFalse(f.localnet(host), host)
+
+
+class WifiTests(unittest.TestCase):
+    def test_connect_and_send(self):
+        import socket
+        server = socket.socket()
+        server.bind(('127.0.0.1', 0))
+        server.listen(1)
+        port = server.getsockname()[1]
+        received = []
+
+        def accept():
+            conn, _ = server.accept()
+            with conn:
+                received.append(conn.recv(64))
+
+        thread = threading.Thread(target=accept, daemon=True)
+        thread.start()
+        channel = f.connect_wifi('127.0.0.1', port, 2)
+        try:
+            channel.send(b'hello', 1)
+        finally:
+            channel.close()
+        thread.join(2)
+        server.close()
+        self.assertEqual(received, [b'hello'])
+
+    def test_rejects_public(self):
+        with self.assertRaises(SystemExit) as caught:
+            f.connect_wifi('8.8.8.8', 49321, 1)
+        self.assertIn('LAN', str(caught.exception))
+
+    def test_refused(self):
+        import socket
+        probe = socket.socket()
+        probe.bind(('127.0.0.1', 0))
+        port = probe.getsockname()[1]
+        probe.close()
+        with self.assertRaises(SystemExit) as caught:
+            f.connect_wifi('127.0.0.1', port, 1)
+        self.assertIn('接続できません', str(caught.exception))
+
 
 class StatsTests(unittest.TestCase):
     def test_percentile(self):

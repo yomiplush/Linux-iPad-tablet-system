@@ -1,6 +1,7 @@
 import SwiftUI
 import Network
 import UIKit
+import Darwin
 
 @main
 struct FoxPenApp: App {
@@ -14,8 +15,11 @@ struct Screen: UIViewRepresentable {
 final class Panel: UIView {
     private let video = UIImageView()
     private let status = UILabel()
+    private let routeButton = UIButton(type: .system)
+    private let routeLabel = UILabel()
     private var listener: NWListener?
     private var peer: NWConnection?
+    private var lanEnabled = false
     private var pen: UITouch?
     private var last = CGPoint.zero
     private var buffer = Data()
@@ -37,19 +41,97 @@ final class Panel: UIView {
         status.font = .monospacedDigitSystemFont(ofSize: 26, weight: .medium)
         status.text = "FoxPen • USB 待機中"
         addSubview(status)
+        routeButton.addTarget(self, action: #selector(toggleLan), for: .touchUpInside)
+        addSubview(routeButton)
+        routeLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        routeLabel.textColor = .white
+        routeLabel.textAlignment = .center
+        routeLabel.backgroundColor = UIColor(white: 0, alpha: 0.55)
+        routeLabel.layer.cornerRadius = 8
+        routeLabel.clipsToBounds = true
+        addSubview(routeLabel)
+        startListener()
+        updateRouteControls()
+    }
+    /// USB（usbmuxd 経由の 127.0.0.1）か、Wi-Fi（LAN 全体）かで待受を張り直す。
+    private func startListener() {
+        listener?.cancel()
+        listener = nil
         do {
             let tcp = NWProtocolTCP.Options()
             tcp.noDelay = true
             let params = NWParameters(tls: nil, tcp: tcp)
-            params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: 49321)
-            let server = try NWListener(using: params)
+            params.allowLocalEndpointReuse = true
+            let server: NWListener
+            if lanEnabled {
+                server = try NWListener(using: params, on: 49321)
+            } else {
+                params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: 49321)
+                server = try NWListener(using: params)
+            }
             listener = server
             server.stateUpdateHandler = { [weak self] state in
-                if case .failed(let err) = state { self?.status.text = err.localizedDescription }
+                guard case .failed(let err) = state, let self = self else { return }
+                self.status.text = err.localizedDescription
+                // Wi-Fi で張れなかったときは USB に戻す（戻し先でまた失敗したら止める）。
+                if self.lanEnabled {
+                    self.lanEnabled = false
+                    self.startListener()
+                    self.updateRouteControls()
+                }
             }
             server.newConnectionHandler = { [weak self] conn in self?.accept(conn) }
             server.start(queue: .main)
-        } catch { status.text = error.localizedDescription }
+        } catch {
+            status.text = error.localizedDescription
+            lanEnabled = false
+        }
+    }
+    @objc private func toggleLan() {
+        guard peer == nil else { return }
+        lanEnabled.toggle()
+        startListener()
+        updateRouteControls()
+    }
+    private func updateRouteControls() {
+        var config = UIButton.Configuration.filled()
+        config.title = lanEnabled ? "Wi-Fi ON" : "Wi-Fi OFF"
+        config.baseBackgroundColor = lanEnabled
+            ? UIColor(red: 1, green: 0.56, blue: 0.30, alpha: 0.95)
+            : UIColor(white: 0, alpha: 0.55)
+        config.cornerStyle = .medium
+        config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
+        routeButton.configuration = config
+        if lanEnabled {
+            routeLabel.text = (localIPv4() ?? "IP 不明") + ":49321"
+            status.text = peer == nil ? "FoxPen • USB / Wi-Fi 待受中" : status.text
+        } else {
+            routeLabel.text = "USB（ケーブル）"
+        }
+        let busy = peer != nil
+        routeButton.isHidden = busy
+        routeLabel.isHidden = busy
+    }
+    /// LAN の IPv4 アドレス。Wi-Fi のときだけ使う。
+    private func localIPv4() -> String? {
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0, let first = head else { return nil }
+        defer { freeifaddrs(head) }
+        var found: String?
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let entry = cursor {
+            let flags = Int32(entry.pointee.ifa_flags)
+            if let address = entry.pointee.ifa_addr, address.pointee.sa_family == UInt8(AF_INET),
+               flags & IFF_LOOPBACK == 0, flags & IFF_UP != 0 {
+                var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                if getnameinfo(address, socklen_t(address.pointee.sa_len), &host,
+                               socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+                    found = String(cString: host)
+                }
+            }
+            cursor = entry.pointee.ifa_next
+        }
+        return found
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit { NotificationCenter.default.removeObserver(self) }
@@ -64,6 +146,10 @@ final class Panel: UIView {
         if video.frame != bounds { lift() }
         video.frame = bounds
         status.frame = bounds
+        let top = safeAreaInsets.top + 10
+        let left = safeAreaInsets.left + 12
+        routeButton.frame = CGRect(x: left, y: top, width: 96, height: 30)
+        routeLabel.frame = CGRect(x: left, y: top + 36, width: 156, height: 22)
     }
     private func reset(_ c: NWConnection) {
         guard peer === c else { return }
@@ -73,11 +159,13 @@ final class Panel: UIView {
         video.image = nil
         buffer.removeAll()
         expected = 0
-        status.text = "FoxPen • USB 再接続待ち"
+        status.text = lanEnabled ? "FoxPen • USB / Wi-Fi 再接続待ち" : "FoxPen • USB 再接続待ち"
+        updateRouteControls()
     }
     private func accept(_ c: NWConnection) {
         guard peer == nil else { c.cancel(); return }
         peer = c
+        updateRouteControls()
         c.stateUpdateHandler = { [weak self, weak c] state in
             guard let self = self, let c = c, self.peer === c else { return }
             switch state {

@@ -6,10 +6,12 @@ iPad へ送る。iPad から届く P イベントを uinput の仮想ペンへ�
 仕様は 設計書.md を参照。
 """
 import argparse
+import ipaddress
 import json
 import os
 import select
 import shutil
+import socket
 import signal
 import struct
 import subprocess as sp
@@ -305,10 +307,12 @@ class Link:
                 emit(self.ui, (*self.last, 0, 0))
 
 
-def check():
+def check(args=None):
     """依存と環境を読み取り専用で検査する。"""
     rows = []
     notes = []
+    transport = getattr(args, 'transport', 'usb')
+    host = getattr(args, 'host', None)
 
     def add(ok, label, hint):
         rows.append((ok, label, hint))
@@ -316,10 +320,15 @@ def check():
     add(sys.version_info >= (3, 9), f'Python {sys.version.split()[0]}', '3.9 以上が必要')
     add(bool(shutil.which('niri') or shutil.which('hyprctl')), 'コンポジタ（niri か Hyprland）',
         'niri-session で起動する')
-    for command, hint in (('grim', 'pacman -S grim'),
-                          ('idevice_id', 'pacman -S libusbmuxd'),
-                          ('inetcat', 'pacman -S libimobiledevice')):
-        add(bool(shutil.which(command)), command, hint)
+    add(bool(shutil.which('grim')), 'grim', 'pacman -S grim')
+    if transport == 'usb':
+        for command, hint in (('idevice_id', 'pacman -S libusbmuxd'),
+                              ('inetcat', 'pacman -S libimobiledevice')):
+            add(bool(shutil.which(command)), command, hint)
+    else:
+        add(bool(host), f'Wi-Fi の宛先 {host or "未設定"}', '--host に iPad のアドレスを入れる')
+        if host:
+            add(localnet(host), f'{host} は LAN のアドレス', '同じネットワークのアドレスを入れる')
     try:
         import evdev  # noqa: F401
         add(True, 'python-evdev', 'pacman -S python-evdev')
@@ -336,7 +345,7 @@ def check():
         except (OSError, sp.SubprocessError, json.JSONDecodeError, KeyError) as exc:
             add(False, f'出力: {exc}', 'デスクトップのセッションで実行する')
 
-    if shutil.which('idevice_id'):
+    if transport == 'usb' and shutil.which('idevice_id'):
         try:
             ids = sp.check_output(['idevice_id', '-l']).decode().split()
             add(len(ids) == 1, f'USB 接続の iOS 端末 {len(ids)} 台',
@@ -358,7 +367,7 @@ def check():
 
 def options(argv=None):
     parser = argparse.ArgumentParser(
-        description='FoxPen USB: Hyprland の画面を iPad に映し、Pencil 入力を仮想ペンへ送る')
+        description='FoxPen USB: Wayland（niri / Hyprland）の画面を iPad に映し、Pencil 入力を仮想ペンへ送る')
     parser.add_argument('--probe', action='store_true', help='仮想ペンを作らずに値を表示する')
     parser.add_argument('--check', action='store_true', help='環境を検査して終了する')
     parser.add_argument('--fps', type=int, default=24, help='送信の上限 (1-60, 既定 24)')
@@ -367,6 +376,10 @@ def options(argv=None):
     parser.add_argument('--scale', type=float, default=1.0,
                         help='取得時の縮小率 (0.25-1.0, 既定 1.0)。0.75 で帯域と遅延が下がる')
     parser.add_argument('--output', help='キャプチャする出力名（既定は自動で 1 台を選ぶ）')
+    parser.add_argument('--transport', choices=('usb', 'wifi'), default='usb',
+                        help='iPad への経路（usb は usbmuxd、wifi は LAN の TCP）')
+    parser.add_argument('--host', help='Wi-Fi のときの iPad のアドレス（例 192.168.2.23）')
+    parser.add_argument('--port', type=int, default=PORT, help='TCP のポート（既定 49321）')
     parser.add_argument('--ack-timeout', type=float, default=4.0, help='受信確認の待ち時間（秒）')
     parser.add_argument('--write-timeout', type=float, default=2.0, help='1 枚を書き切る期限（秒）')
     parser.add_argument('--capture-timeout', type=float, default=3.0, help='画面取得の期限（秒）')
@@ -383,17 +396,124 @@ def options(argv=None):
     for name in ('ack_timeout', 'write_timeout', 'capture_timeout'):
         if getattr(args, name) <= 0:
             parser.error(f'{name.replace("_", "-")} must be positive')
+    if args.transport == 'wifi' and not args.host:
+        parser.error('--transport wifi には --host が必要です')
+    if args.transport == 'usb' and args.host:
+        parser.error('--host は --transport wifi のときだけ使えます')
+    if not 1 <= args.port <= 65535:
+        parser.error('port 1 to 65535')
     return args
 
 
-def stream(proc, link, output, args, stats):
+class UsbChannel:
+    """usbmuxd の inetcat 越しの 1 本。"""
+
+    def __init__(self, proc):
+        self.proc = proc
+        self.reader = proc.stdout
+        self.fd = proc.stdin.fileno()
+        os.set_blocking(self.fd, False)
+
+    def alive(self):
+        return self.proc.poll() is None
+
+    def send(self, payload, timeout):
+        write_frame(self.fd, payload, timeout)
+
+    def stop(self):
+        """読み取りを終わらせる（inetcat を止める）。"""
+        if self.proc.poll() is None:
+            self.proc.terminate()
+
+    def close(self):
+        stop_stream(self.proc)
+
+
+class WifiChannel:
+    """iPad の LAN アドレスへ直結する 1 本。"""
+
+    def __init__(self, host, port, timeout):
+        self.sock = socket.create_connection((host, port), timeout=timeout)
+        self.sock.settimeout(None)
+        self.reader = self.sock.makefile('rb')
+
+    def alive(self):
+        return True  # 切れたら reader が EOF になる
+
+    def send(self, payload, timeout):
+        self.sock.settimeout(timeout)
+        try:
+            self.sock.sendall(payload)
+        finally:
+            self.sock.settimeout(None)
+
+    def stop(self):
+        """止まった readline を起こす。"""
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    def close(self):
+        self.stop()
+        for item in (self.reader, self.sock):
+            try:
+                item.close()
+            except (OSError, ValueError):
+                pass
+
+
+def localnet(host):
+    """LAN か Tailscale の中のアドレスだけを許す。"""
+    name = host.strip().lower()
+    if name.endswith('.local') or name in ('localhost',):
+        return True
+    try:
+        address = ipaddress.ip_address(name)
+    except ValueError:
+        return False  # 名前は .local だけ許す
+    shared = ipaddress.ip_network('100.64.0.0/10')  # Tailscale など CGNAT
+    if address.version == 4 and address in shared:
+        return True
+    return address.is_private or address.is_loopback or address.is_link_local
+
+
+def connect_usb(port):
+    """USB の iPad を見つけて inetcat を開く。"""
+    try:
+        ids = sp.check_output(['idevice_id', '-l']).decode().split()
+    except (OSError, sp.SubprocessError) as exc:
+        raise SystemExit(f'idevice_id: {exc}（libusbmuxd と usbmuxd を確認してください）')
+    if len(ids) != 1:
+        raise SystemExit('USB 接続の iPad を 1 台だけ接続し、ロックを解除してください')
+    try:
+        proc = sp.Popen(['inetcat', '-u', ids[0], str(port)],
+                        stdin=sp.PIPE, stdout=sp.PIPE)
+    except OSError as exc:
+        raise SystemExit(f'inetcat: {exc}（libimobiledevice を確認してください）')
+    return UsbChannel(proc)
+
+
+def connect_wifi(host, port, timeout):
+    """LAN の iPad へ TCP でつなぐ。"""
+    if not localnet(host):
+        raise SystemExit(f'{host} は LAN のアドレスではありません。同じネットワークの'
+                         ' iPad のアドレスを入れてください')
+    try:
+        return WifiChannel(host, port, timeout)
+    except OSError as exc:
+        raise SystemExit(f'{host}:{port} に接続できません（iPad で FoxPen を起動し、'
+                         f'Wi-Fi の待受を ON にしてください）: {exc}')
+
+
+def stream(channel, link, output, args, stats):
     """受信確認のたびに 1 枚送る。停止理由を link に残して戻る。"""
     sent_at = 0.0
     first = True
     try:
         while not link.stop.is_set():
             if not first:
-                if proc.poll() is not None:
+                if not channel.alive():
                     link.fail('peer')
                     return
                 if not link.ready.wait(args.ack_timeout):
@@ -417,7 +537,7 @@ def stream(proc, link, output, args, stats):
             stats.frame_sent(time.monotonic() - started)
             sent_at = time.monotonic()
             try:
-                write_frame(proc.stdin.fileno(), payload, args.write_timeout)
+                channel.send(payload, args.write_timeout)
             except TimeoutError:
                 link.fail('write')
                 return
@@ -452,25 +572,13 @@ def stop_stream(proc):
             pass
 
 
-def connect(name=None):
-    """出力と iPad を確認し、出力と UDID を返す。"""
-    chosen = monitor(name)
-    try:
-        ids = sp.check_output(['idevice_id', '-l']).decode().split()
-    except (OSError, sp.SubprocessError) as exc:
-        raise SystemExit(f'idevice_id: {exc}（libusbmuxd と usbmuxd を確認してください）')
-    if len(ids) != 1:
-        raise SystemExit('USB 接続の iPad を 1 台だけ接続し、ロックを解除してください')
-    return chosen, ids[0]
-
-
 def run(argv=None):
     args = options(argv)
     if args.check:
-        return check()
+        return check(args)
     if os.geteuid() == 0:
         raise SystemExit('Run as desktop user')
-    chosen, udid = connect(args.output)
+    chosen = monitor(args.output)
     stats = Stats()
     with ExitStack() as stack:
         if args.probe:
@@ -482,19 +590,18 @@ def run(argv=None):
                 raise SystemExit('python-evdev がありません（pacman -S python-evdev）')
         if ui is not None:
             stack.callback(ui.close)
-        try:
-            proc = sp.Popen(['inetcat', '-u', udid, str(PORT)],
-                            stdin=sp.PIPE, stdout=sp.PIPE)
-        except OSError as exc:
-            raise SystemExit(f'inetcat: {exc}（libimobiledevice を確認してください）')
-        stack.callback(stop_stream, proc)
-        if not select.select([proc.stdout], [], [], HELLO_TIMEOUT)[0]:
+        if args.transport == 'wifi':
+            channel = connect_wifi(args.host, args.port, HELLO_TIMEOUT * 2)
+        else:
+            channel = connect_usb(args.port)
+        stack.callback(channel.close)
+        if not select.select([channel.reader], [], [], HELLO_TIMEOUT)[0]:
             raise SystemExit('iPad から番号が届きません（アプリを前面で起動してください）')
-        hello = proc.stdout.readline(64)
+        hello = channel.reader.readline(64)
         if not hello.startswith(b'FOX1 ') or len(hello) != 12 or not hello[5:11].isdigit():
             if b'Connection refused' in hello:
-                raise SystemExit('iPad の 49321 番で待ち受けていません。FoxPen を前面で'
-                                 '実行したまま「開始」を押してください')
+                raise SystemExit('iPad の ' + str(args.port) + ' 番で待ち受けていません。'
+                                 'FoxPen を前面で実行したまま「開始」を押してください')
             raise SystemExit('FoxPen を iPad で起動してから再試行してください')
         event('code', value=hello[5:11].decode())
         prompt = 'iPad に表示された6桁の番号 > ' if sys.stdout.isatty() else ''
@@ -504,18 +611,19 @@ def run(argv=None):
             raise SystemExit('番号が入力されませんでした')
         if code.encode() != hello[5:11]:
             raise SystemExit('番号が一致しません')
-        os.set_blocking(proc.stdin.fileno(), False)
-        link = Link(proc.stdout, ui, args.gamma).start()
-        print(f'Streaming {chosen["name"]} {chosen["width"]}x{chosen["height"]}  Ctrl+C で停止'
+        link = Link(channel.reader, ui, args.gamma).start()
+        route = 'Wi-Fi ' + str(args.host) if args.transport == 'wifi' else 'USB'
+        print(f'Streaming {chosen["name"]} {chosen["width"]}x{chosen["height"]}'
+              f'（{route}）  Ctrl+C で停止'
               + ('（probe: 仮想ペンなし）' if args.probe else ''))
         event('streaming', output=chosen['name'],
-              width=chosen['width'], height=chosen['height'])
-        stream(proc, link, chosen['name'], args, stats)
+              width=chosen['width'], height=chosen['height'], route=route)
+        stream(channel, link, chosen['name'], args, stats)
         if link.reason is None:
             link.fail('user')
-        proc.terminate()  # 受信側の readline を終わらせてから join する
+        channel.stop()
         link.join(2)
-        stop_stream(proc)
+        channel.close()
     reason = link.reason or 'user'
     event('stop', reason=reason, message=REASONS.get(reason, reason))
     if args.stats:

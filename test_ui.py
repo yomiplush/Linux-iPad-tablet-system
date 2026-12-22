@@ -74,6 +74,16 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(args[args.index('--quality') + 1], '80')
         self.assertEqual(args[args.index('--scale') + 1], '1')
 
+    def test_wifi(self):
+        args = ui.command('python3', 'foxpen.py', dict(ui.DEFAULTS, transport='wifi', host='192.168.2.23'))
+        self.assertEqual(args[args.index('--transport') + 1], 'wifi')
+        self.assertEqual(args[args.index('--host') + 1], '192.168.2.23')
+
+    def test_usb_has_no_host(self):
+        args = ui.command('python3', 'foxpen.py', ui.DEFAULTS)
+        self.assertNotIn('--transport', args)
+        self.assertNotIn('--host', args)
+
     def test_probe_and_scale(self):
         args = ui.command('python3', 'foxpen.py', dict(ui.DEFAULTS, probe=True, scale=0.75, fps=12))
         self.assertIn('--probe', args)

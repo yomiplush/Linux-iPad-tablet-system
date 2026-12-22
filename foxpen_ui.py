@@ -9,7 +9,8 @@ import subprocess
 import sys
 import threading
 
-DEFAULTS = {'probe': False, 'fps': 24, 'quality': 80, 'scale': 1.0}
+DEFAULTS = {'probe': False, 'fps': 24, 'quality': 80, 'scale': 1.0,
+            'transport': 'usb', 'host': ''}
 
 
 def config_path():
@@ -29,6 +30,9 @@ def load_options(path=None):
         for key in DEFAULTS:
             if key in saved:
                 options[key] = saved[key]
+    if options['transport'] not in ('usb', 'wifi'):
+        options['transport'] = 'usb'
+    options['host'] = str(options.get('host') or '')
     return options
 
 
@@ -63,6 +67,8 @@ def command(python, script, options):
     args = [python, '-B', script, '--stats']
     if options.get('probe'):
         args.append('--probe')
+    if options.get('transport') == 'wifi':
+        args += ['--transport', 'wifi', '--host', str(options.get('host', ''))]
     args += ['--fps', str(int(options.get('fps', 24))),
              '--quality', str(int(options.get('quality', 80))),
              '--scale', f"{float(options.get('scale', 1.0)):g}"]

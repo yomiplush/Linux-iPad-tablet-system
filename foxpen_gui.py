@@ -58,8 +58,8 @@ class Window(Adw.ApplicationWindow):
         if demo:
             self._show_demo()
         else:
-            self._append('iPad で FoxPen を起動し、USB-C で接続してから「開始」を押します。')
-            self._append('probe を入れると仮想ペンを作らず、筆圧の値だけを表示します。')
+            self._append('iPad で FoxPen を起動し、USB-C か Wi-Fi でつないでから「開始」を押します。')
+            self._append('Wi-Fi のときは iPad のアドレスを入れます。probe は仮想ペンを作らず値だけを表示します。')
 
     # ---- 画面 ----
 
@@ -77,6 +77,7 @@ class Window(Adw.ApplicationWindow):
         box.set_margin_start(18)
         box.set_margin_end(18)
         box.append(self._status_card())
+        box.append(self._transport_card())
         box.append(self._code_row())
         box.append(self._log_card())
 
@@ -139,6 +140,41 @@ class Window(Adw.ApplicationWindow):
 
         card.append(line)
         card.append(self.stats_label)
+        return card
+
+    def _transport_card(self):
+        card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        card.add_css_class('card')
+        for side in ('top', 'bottom', 'start', 'end'):
+            getattr(card, f'set_margin_{side}')(14)
+
+        label = Gtk.Label(label='経路', xalign=0)
+        label.add_css_class('dim')
+
+        self.usb_button = Gtk.ToggleButton(label='USB')
+        self.wifi_button = Gtk.ToggleButton(label='Wi-Fi (LAN)')
+        self.wifi_button.set_group(self.usb_button)
+        pair = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        pair.add_css_class('linked')
+        pair.append(self.usb_button)
+        pair.append(self.wifi_button)
+        self.usb_button.set_active(self.options['transport'] != 'wifi')
+        self.wifi_button.set_active(self.options['transport'] == 'wifi')
+        self.usb_button.connect('toggled', self.on_transport)
+        self.wifi_button.connect('toggled', self.on_transport)
+
+        self.host_entry = Gtk.Entry()
+        self.host_entry.set_placeholder_text('iPad のアドレス（例 192.168.2.23）')
+        self.host_entry.set_width_chars(20)
+        self.host_entry.set_text(self.options.get('host', ''))
+        self.host_entry.connect('changed', self.on_host)
+        self.host_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.host_box.append(self.host_entry)
+        self.host_box.set_visible(self.options['transport'] == 'wifi')
+
+        card.append(label)
+        card.append(pair)
+        card.append(self.host_box)
         return card
 
     def _code_row(self):
@@ -292,6 +328,30 @@ class Window(Adw.ApplicationWindow):
 
     # ---- 操作 ----
 
+    def on_transport(self, button):
+        if button is self.usb_button and not button.get_active():
+            return
+        transport = 'wifi' if button is self.wifi_button and button.get_active() else 'usb'
+        if transport == self.options.get('transport'):
+            return
+        self.options['transport'] = transport
+        ui.save_options(self.options)
+        self.host_box.set_visible(transport == 'wifi')
+        if transport == 'wifi' and not self.options.get('host'):
+            self.host_entry.grab_focus()
+            self._status('Wi-Fi', 'iPad のアドレスを入れる')
+        else:
+            self._status('待機中', self._idle_hint())
+
+    def on_host(self, entry):
+        self.options['host'] = entry.get_text().strip()
+        ui.save_options(self.options)
+
+    def _idle_hint(self):
+        if self.options.get('transport') == 'wifi':
+            return 'iPad で FoxPen を起動し Wi-Fi を ON → 開始'
+        return 'iPad で FoxPen を起動 → 開始'
+
     def on_probe(self, switch, _pspec):
         self.options['probe'] = switch.get_active()
         ui.save_options(self.options)
@@ -331,6 +391,11 @@ class Window(Adw.ApplicationWindow):
 
     def on_start(self, *_):
         if self.session and self.session.running():
+            return
+        if self.options.get('transport') == 'wifi' and not self.options.get('host'):
+            self._append('Wi-Fi のときは iPad のアドレスを入れてください（iPad の'
+                         '設定 > Wi-Fi > 接続中のネットワーク > IP アドレス）')
+            self.host_entry.grab_focus()
             return
         if self._check_permissions():
             return
@@ -411,7 +476,9 @@ class Window(Adw.ApplicationWindow):
             self._append(f'iPad の番号: {code}')
         elif kind == 'streaming':
             size = f"{event.get('width')}×{event.get('height')}"
-            self._status('転送中', f"{event.get('output', '')} {size}".strip(), running=True)
+            route = event.get('route', '')
+            self._status('転送中', f"{event.get('output', '')} {size} · {route}".strip(' ·'),
+                         running=True)
             self.code_revealer.set_reveal_child(False)
         elif kind == 'stop':
             self.reason = event.get('reason', '')
