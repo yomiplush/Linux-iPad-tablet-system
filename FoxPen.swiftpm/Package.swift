@@ -7,7 +7,7 @@ let package = Package(
     products: [
         .iOSApplication(name: "FoxPen", targets: ["AppModule"],
             bundleIdentifier: "dev.yomiplush.foxpen", teamIdentifier: "",
-            displayVersion: "0.3", bundleVersion: "3",
+            displayVersion: "0.4", bundleVersion: "4",
             appIcon: .placeholder(icon: .swift),
             accentColor: .presetColor(.orange),
             supportedDeviceFamilies: [.pad],

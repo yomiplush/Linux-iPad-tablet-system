@@ -111,9 +111,9 @@
     <img src="icon.svg" alt="">
     <h1>FoxPen USB</h1>
   </header>
-  <p class="tag">PC の画面を iPad に映し、Apple Pencil の筆圧で描く。USB-C 1 本で動く試作（0.3）。</p>
+  <p class="tag">PC の画面を iPad に映し、Apple Pencil の筆圧で描く。USB-C 1 本、または同じ Wi-Fi で動く試作（0.4）。</p>
 
-  <img class="shot" src="gui.png" alt="FoxPen USB のウィンドウ。待機中と、開始・停止・probe の切り替えが見える。">
+  <img class="shot" src="gui.png" alt="FoxPen USB のウィンドウ。経路の USB / Wi-Fi、6 桁の入力、開始と停止が見える。">
 
   <h2>これは何</h2>
   <p>Linux（Omarchy / niri）の画面を JPEG にして USB 経由で iPad に送り、iPad の Apple Pencil の座標と筆圧を PC の仮想ペンとして返します。iPad 側で Krita を開き、PC の画面越しに線を引くと、そのまま PC の Krita に描けます。Wi-Fi も外部サーバーも使いません。</p>
@@ -124,9 +124,12 @@
       Swift Playgrounds で <code>FoxPen.swiftpm</code> を開いて実行し、「USB 待機中」が出たらそのまま前面に置きます。
       うまく開けないときは同梱の <code>FoxPen.txt</code> を新しい App に貼り付けます。
     </li>
-    <li><b>USB-C でつなぎ、PC で「開始」。</b><br>
-      iPad のロックを解除して、この PC を信頼します。メニュー（<kbd>Super</kbd>+<kbd>Space</kbd>）から
-      「FoxPen USB」を開き、<b>開始</b> を押します。<code>/dev/uinput</code> の権限が無いときは窓の案内から用意できます。
+    <li><b>USB-C か Wi-Fi でつなぎ、PC で「開始」。</b><br>
+      ケーブルなら iPad のロックを解除してこの PC を信頼します。メニュー（<kbd>Super</kbd>+<kbd>Space</kbd>）から
+      「FoxPen USB」を開き、経路を <b>USB</b> か <b>Wi-Fi (LAN)</b> から選んで <b>開始</b> を押します。
+      Wi-Fi のときは iPad のアドレス（例 192.168.2.23）を入れます。iPad 側は左上の
+      <b>Wi-Fi</b> を押して待受を ON にしておきます。初回はローカルネットワークの許可を求められます。
+      <code>/dev/uinput</code> の権限が無いときは窓の案内から用意できます。
     </li>
     <li><b>6 桁の数字を合わせる。</b><br>
       iPad に出た 6 桁を PC の窓に入れて送信します。一致したときだけ転送が始まります。
@@ -142,6 +145,10 @@
   <h2>うまくいかないとき</h2>
   <table>
     <tr><th>症状</th><th>見るところ</th></tr>
+    <tr>
+      <td>Wi-Fi でつながらない</td>
+      <td>iPad の左上が <b>Wi-Fi ON</b> か、同じネットワークか、アドレスが合っているか（iPad の 設定 &gt; Wi-Fi &gt; 接続中 &gt; IP アドレス）。初回はローカルネットワークの許可も必要です。</td>
+    </tr>
     <tr>
       <td><code>Connection refused</code></td>
       <td>iPad の 49321 番で誰も待っていません。FoxPen が<b>前面で実行中</b>か確かめてから、もう一度「開始」を押します。Swift Playgrounds の実行が止まっていると必ずこうなります。</td>
@@ -173,13 +180,14 @@
     <li>PC の 1 画面を複製。回転なし、拡大率 1 を前提。</li>
     <li>24fps を上限に、受信確認のたびに 1 枚送る（古い映像は溜めない）。</li>
     <li>筆圧は 0〜4095 に正規化。軽い力で太くしたいときは <code>--gamma 0.7</code>。</li>
-    <li>暗号化と相互認証はありません。USB 1 本、信頼した端末だけで使います。</li>
+    <li>暗号化と相互認証はありません。USB 1 本か、同じ LAN の中だけで使います。Wi-Fi を ON にしている間は、同じネットワークの誰でも 49321 番に接続を試せます（6 桁は目視の確認用で、認証ではありません）。自宅など信頼できる網だけにしてください。</li>
     <li>拡張デスクトップ、傾き、ホバー、指のジェスチャー、自動再接続は未対応。</li>
     <li>描画遅延はまだ測っていません（<code>--stats</code> で取得と受信確認は見られます）。</li>
   </ul>
 
   <h2>更新</h2>
   <ul>
+    <li><b>0.4</b> — Wi-Fi (LAN) の経路。GUI のトグルで USB と切り替え、iPad 側は左上の Wi-Fi で待受を開ける。</li>
     <li><b>0.3</b> — メニューから起動する GUI。6 桁の入力、診断、probe、権限の準備を窓で行う。</li>
     <li><b>0.2</b> — niri 対応、送信の期限、停止理由と終了コード、<code>--check</code> と <code>--stats</code>。</li>
     <li><b>0.1</b> — 最初の試作。ミラー表示、6 桁、JPEG 転送、仮想ペン。</li>
