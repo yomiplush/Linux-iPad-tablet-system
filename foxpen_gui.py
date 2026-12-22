@@ -323,6 +323,15 @@ class Window(Adw.ApplicationWindow):
     # ---- 状態 ----
 
     def _append(self, text):
+        try:
+            path = log_path()
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            if os.path.exists(path) and os.path.getsize(path) > 1_000_000:
+                os.replace(path, path + '.1')
+            with open(path, 'a', encoding='utf-8') as handle:
+                handle.write(text + '\n')
+        except OSError:
+            pass
         end = self.buffer.get_end_iter()
         self.buffer.insert(end, text + '\n')
         if self.buffer.get_line_count() > 2000:

@@ -349,6 +349,21 @@ class Link:
                 emit(self.ui, (*self.last, 0, 0))
 
 
+def capture_probe(output, timeout=3.0):
+    """grim が実際に 1 枚取れるかを試す。取れないときは理由を返す。"""
+    try:
+        data = sp.check_output(
+            ['grim', '-o', output, '-s', '1', '-t', 'jpeg', '-q', '80', '-'],
+            timeout=timeout)
+    except sp.TimeoutExpired:
+        return False, f'{timeout:g} 秒で返りません（画面スリープか screencopy を確認）'
+    except (sp.CalledProcessError, OSError) as exc:
+        return False, str(exc)
+    if not data.startswith(b'\xff\xd8'):
+        return False, 'JPEG が返りません'
+    return True, f'{len(data) // 1024} KB'
+
+
 def check(args=None):
     """依存と環境を読み取り専用で検査する。"""
     rows = []
@@ -382,6 +397,9 @@ def check(args=None):
             chosen = monitor()
             add(True, f'出力 {chosen["name"]} {chosen["width"]}x{chosen["height"]}',
                 '回転なしの出力を 1 台だけにする')
+            ok, detail = capture_probe(chosen['name'])
+            add(ok, f'画面取得 grim {detail}',
+                '画面がスリープしていないか、niri の screencopy を確認する')
         except SystemExit as exc:
             add(False, f'出力: {exc}', '回転なしの出力を 1 台だけにする')
         except (OSError, sp.SubprocessError, json.JSONDecodeError, KeyError) as exc:
