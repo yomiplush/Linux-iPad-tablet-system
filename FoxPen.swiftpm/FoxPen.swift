@@ -20,6 +20,9 @@ final class Panel: UIView {
     private var listener: NWListener?
     private var peer: NWConnection?
     private var lanEnabled = false
+    /// 0 は iPad の傾きに任せる。1〜4 は 0/90/180/270 度の固定。
+    private var rotationCode = 0
+    private var lastSize = CGSize.zero
     private var pen: UITouch?
     private var last = CGPoint.zero
     private var buffer = Data()
@@ -143,19 +146,49 @@ final class Panel: UIView {
     }
     override func layoutSubviews() {
         super.layoutSubviews()
-        if video.frame != bounds { lift() }
-        video.frame = bounds
+        if bounds.size != lastSize {
+            lift()
+            lastSize = bounds.size
+        }
+        layoutVideo()
         status.frame = bounds
         let top = safeAreaInsets.top + 10
         let left = safeAreaInsets.left + 12
         routeButton.frame = CGRect(x: left, y: top, width: 96, height: 30)
         routeLabel.frame = CGRect(x: left, y: top + 36, width: 156, height: 22)
     }
+    /// 向きに合わせて映像を置く。iPad が縦なら 90 度回して縦いっぱいに使う。
+    private func layoutVideo() {
+        guard let image = video.image, bounds.width > 0, bounds.height > 0 else { return }
+        let degrees = angleDegrees()
+        let quarter = degrees == 90 || degrees == 270
+        let box = quarter ? CGSize(width: bounds.height, height: bounds.width) : bounds.size
+        let scale = min(box.width / image.size.width, box.height / image.size.height)
+        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        video.transform = .identity
+        video.bounds = CGRect(origin: .zero, size: size)
+        video.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        video.transform = CGAffineTransform(rotationAngle: CGFloat(degrees) * .pi / 180)
+    }
+    private func angleDegrees() -> Int {
+        switch rotationCode {
+        case 1: return 0
+        case 2: return 90
+        case 3: return 180
+        case 4: return 270
+        default:
+            guard let image = video.image else { return 0 }
+            let screenPortrait = bounds.height > bounds.width
+            let imagePortrait = image.size.height > image.size.width
+            return screenPortrait == imagePortrait ? 0 : 90
+        }
+    }
     private func reset(_ c: NWConnection) {
         guard peer === c else { return }
         peer = nil
         c.cancel()
         pen = nil
+        rotationCode = 0
         video.image = nil
         buffer.removeAll()
         expected = 0
@@ -193,12 +226,15 @@ final class Panel: UIView {
             }
             self.buffer.append(data)
             if self.expected == 0 && self.buffer.count == 4 {
-                self.expected = self.buffer.reduce(0) { $0 * 256 + Int($1) }
+                let header = self.buffer.reduce(0) { $0 * 256 + Int($1) }
+                self.rotationCode = header >> 24
+                self.expected = header & 0xFFFFFF
                 self.buffer.removeAll(keepingCapacity: true)
                 guard (1...16000000).contains(self.expected) else { self.reset(c); return }
             } else if self.buffer.count == self.expected {
                 guard let image = UIImage(data: self.buffer) else { self.reset(c); return }
                 self.video.image = image
+                self.layoutVideo()
                 self.status.text = nil
                 self.expected = 0
                 self.buffer.removeAll(keepingCapacity: true)
@@ -208,11 +244,11 @@ final class Panel: UIView {
         }
     }
     private func point(_ touch: UITouch) -> CGPoint? {
-        guard let size = video.image?.size, bounds.width > 0, bounds.height > 0 else { return nil }
-        let k = min(bounds.width / size.width, bounds.height / size.height)
-        let pos = touch.preciseLocation(in: self)
-        let x = (pos.x - bounds.midX) / (size.width * k) + 0.5
-        let y = (pos.y - bounds.midY) / (size.height * k) + 0.5
+        guard video.image != nil, video.bounds.width > 0, video.bounds.height > 0 else { return nil }
+        // 映像の変換（回転）を打ち消した座標で正規化する。
+        let pos = touch.preciseLocation(in: video)
+        let x = pos.x / video.bounds.width
+        let y = pos.y / video.bounds.height
         guard (0...1).contains(x), (0...1).contains(y) else { return nil }
         return CGPoint(x: x, y: y)
     }

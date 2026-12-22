@@ -59,7 +59,7 @@ class Window(Adw.ApplicationWindow):
             self._show_demo()
         else:
             self._append('iPad で FoxPen を起動し、USB-C か Wi-Fi でつないでから「開始」を押します。')
-            self._append('Wi-Fi のときは iPad のアドレスを入れます。probe は仮想ペンを作らず値だけを表示します。')
+            self._append('Wi-Fi のときは iPad のアドレスを入れます。画面はミラーと拡張、向きは自動か固定が選べます。')
 
     # ---- 画面 ----
 
@@ -78,6 +78,7 @@ class Window(Adw.ApplicationWindow):
         box.set_margin_end(18)
         box.append(self._status_card())
         box.append(self._transport_card())
+        box.append(self._screen_card())
         box.append(self._code_row())
         box.append(self._log_card())
 
@@ -175,6 +176,45 @@ class Window(Adw.ApplicationWindow):
         card.append(label)
         card.append(pair)
         card.append(self.host_box)
+        return card
+
+    def _screen_card(self):
+        card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        card.add_css_class('card')
+        for side in ('top', 'bottom', 'start', 'end'):
+            getattr(card, f'set_margin_{side}')(14)
+
+        label = Gtk.Label(label='画面', xalign=0)
+        label.add_css_class('dim')
+
+        self.mirror_button = Gtk.ToggleButton(label='ミラー')
+        self.extend_button = Gtk.ToggleButton(label='拡張（2台目）')
+        self.extend_button.set_group(self.mirror_button)
+        pair = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        pair.add_css_class('linked')
+        pair.append(self.mirror_button)
+        pair.append(self.extend_button)
+        self.mirror_button.set_active(self.options['mode'] != 'extend')
+        self.extend_button.set_active(self.options['mode'] == 'extend')
+        self.mirror_button.connect('toggled', self.on_mode)
+        self.extend_button.connect('toggled', self.on_mode)
+
+        rotation = Gtk.Label(label='回転', xalign=0)
+        rotation.add_css_class('dim')
+        self.rotation_values = ('auto', '0', '90', '180', '270')
+        self.rotation_drop = Gtk.DropDown.new_from_strings(
+            ['自動', '0°', '90°', '180°', '270°'])
+        self.rotation_drop.set_selected(self.rotation_values.index(self.options['rotation']))
+        self.rotation_drop.connect('notify::selected', self.on_rotation)
+        self.rotation_drop.set_tooltip_text('iPad に送る向き。自動は iPad の傾きに合わせる')
+
+        spacer = Gtk.Box()
+        spacer.set_hexpand(True)
+        card.append(label)
+        card.append(pair)
+        card.append(spacer)
+        card.append(rotation)
+        card.append(self.rotation_drop)
         return card
 
     def _code_row(self):
@@ -348,9 +388,27 @@ class Window(Adw.ApplicationWindow):
         ui.save_options(self.options)
 
     def _idle_hint(self):
+        if self.options.get('mode') == 'extend':
+            return '拡張: 2 台目の出力を iPad に送る'
         if self.options.get('transport') == 'wifi':
             return 'iPad で FoxPen を起動し Wi-Fi を ON → 開始'
         return 'iPad で FoxPen を起動 → 開始'
+
+    def on_mode(self, button):
+        if button is self.mirror_button and not button.get_active():
+            return
+        mode = 'extend' if button is self.extend_button else 'mirror'
+        if mode == self.options.get('mode'):
+            return
+        self.options['mode'] = mode
+        ui.save_options(self.options)
+        self._status('待機中', self._idle_hint())
+        if mode == 'extend':
+            self._append('拡張モード: 2 台目の出力を iPad に送ります（外部モニターか HDMI のダミープラグが必要）。')
+
+    def on_rotation(self, drop, _pspec):
+        self.options['rotation'] = self.rotation_values[drop.get_selected()]
+        ui.save_options(self.options)
 
     def on_probe(self, switch, _pspec):
         self.options['probe'] = switch.get_active()

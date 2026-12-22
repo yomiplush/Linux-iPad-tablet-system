@@ -1,8 +1,16 @@
-# FoxPen USB 0.4 ｜ Omarchy と M2 iPad Pro の液タブ
+# FoxPen USB 0.5 ｜ Omarchy と M2 iPad Pro の液タブ
 
 詳細な通信仕様、検証項目と改良計画は [設計書.md](設計書.md)、版ごとの変更は [CHANGELOG.md](CHANGELOG.md) を参照。
 
-1台の横向き・回転なしの出力（niri、Hyprlandも可）をiPadにミラー表示する。iPadへはUSB-Cか、同じLANのWi-Fiでつなぐ。対象機はThinkPad X13 Gen 1（Ryzen 5 PRO 4650U、Radeon Vega、1920×1080、拡大率1）で、Omarchy標準のniriを使う。外部モニターを外し、作業を保存し、通知や個人情報を閉じる。iPadOS 17以降、Apple Pencil 第2世代、データ通信対応USB-Cケーブルを想定。PC側はメニューから起動する GUI もある（[GUI](#guiメニューから起動)）。Linux側のロジックのみテスト済み（62件）。Swiftビルドと実機の組み合わせは未検証。
+1台の横向き・回転なしの出力（niri、Hyprlandも可）をiPadにミラー表示する。iPadへはUSB-Cか、同じLANのWi-Fiでつなぐ。対象機はThinkPad X13 Gen 1（Ryzen 5 PRO 4650U、Radeon Vega、1920×1080、拡大率1）で、Omarchy標準のniriを使う。外部モニターを外し、作業を保存し、通知や個人情報を閉じる。iPadOS 17以降、Apple Pencil 第2世代、データ通信対応USB-Cケーブルを想定。PC側はメニューから起動する GUI もある（[GUI](#guiメニューから起動)）。Linux側のロジックのみテスト済み（64件）。Swiftビルドと実機の組み合わせは未検証。
+
+## 0.5 の変更
+
+- 画面モードを **ミラー** と **拡張（2 台目の出力）** から選べる。GUI の「画面」で切り替える
+- 拡張では 2 台目の出力を iPad に送り、ペンの座標をその出力の矩形へ写す（`niri msg` の論理座標を使う）
+- **回転**: 自動（iPad の傾きに合わせる）か 0/90/180/270 の固定。固定値はフレームの先頭 8 ビットで iPad に渡す
+- 拡張には出力が 2 台必要（外部モニターか HDMI のダミープラグ）。1 台のときはミラーを使う
+- iPad 側は縦横の変化に追従して映像を回し、ペンの座標も回転を打ち消して送る
 
 ## 0.4 の変更
 
@@ -95,6 +103,9 @@ bash run.sh
 | `--write-timeout` | 2秒 | 1枚を書き切る期限 |
 | `--capture-timeout` | 3秒 | grim 1回の期限 |
 | `--stats` | 無効 | 5秒ごとに fps、取得、受信確認の時間を表示する |
+| `--mode` | mirror | `mirror`（1 台を複製）か `extend`（2 台目を送る） |
+| `--rotation` | auto | `auto` か `0` / `90` / `180` / `270` |
+| `--list-outputs` | — | 出力の一覧を出して終了する |
 | `--transport` | usb | `usb`（usbmuxd）か `wifi`（LAN の TCP） |
 | `--host` | なし | Wi-Fi のときの iPad のアドレス |
 | `--port` | 49321 | 待受ポート（Wi-Fi） |

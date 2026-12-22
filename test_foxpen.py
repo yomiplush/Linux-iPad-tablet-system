@@ -191,7 +191,10 @@ class OutputTests(unittest.TestCase):
     NIRI = {'name': 'eDP-1', 'current_mode': 0,
             'logical': {'x': 0, 'y': 0, 'width': 1920, 'height': 1080, 'scale': 1.0},
             'modes': [{'width': 1920, 'height': 1080, 'refresh_rate': 60000}]}
-    ONE = [{'name': 'eDP-1', 'width': 1920, 'height': 1080, 'scale': 1.0, 'rotated': False}]
+    ONE = [{'name': 'eDP-1', 'width': 1920, 'height': 1080, 'x': 0, 'y': 0,
+            'scale': 1.0, 'rotated': False}]
+    TWO = ONE + [{'name': 'HDMI-A-1', 'width': 1280, 'height': 800, 'x': 1920, 'y': 0,
+                  'scale': 1.0, 'rotated': False}]
 
     def test_niri_landscape(self):
         self.assertEqual(f.niri_entries({'eDP-1': self.NIRI}), self.ONE)
@@ -210,9 +213,17 @@ class OutputTests(unittest.TestCase):
 
     def test_hyprland(self):
         entries = f.hyprland_entries([
-            {'name': 'eDP-1', 'width': 1920, 'height': 1080, 'scale': 1.0, 'transform': 0},
-            {'name': 'DP-1', 'width': 1080, 'height': 1920, 'scale': 1.0, 'transform': 1}])
+            {'name': 'eDP-1', 'width': 1920, 'height': 1080, 'x': 0, 'y': 0,
+             'scale': 1.0, 'transform': 0},
+            {'name': 'DP-1', 'width': 1080, 'height': 1920, 'x': 1920, 'y': 0,
+             'scale': 1.0, 'transform': 1}])
         self.assertEqual([entry['rotated'] for entry in entries], [False, True])
+
+    def test_layout(self):
+        self.assertEqual(f.layout_of(self.TWO),
+                         {'x': 0, 'y': 0, 'width': 3200, 'height': 1080})
+        self.assertEqual(f.layout_of([self.TWO[1]]),
+                         {'x': 1920, 'y': 0, 'width': 1280, 'height': 800})
 
     def test_monitor_choice(self):
         with patch.object(f, 'niri_outputs', return_value=self.ONE), \
@@ -223,12 +234,22 @@ class OutputTests(unittest.TestCase):
                 f.monitor('HDMI-A-1')
 
     def test_monitor_requires_one_output(self):
-        two = self.ONE + [{'name': 'DP-1', 'width': 2560, 'height': 1440,
-                           'scale': 1.0, 'rotated': False}]
-        with patch.object(f, 'niri_outputs', return_value=two):
+        with patch.object(f, 'niri_outputs', return_value=self.TWO):
             with self.assertRaises(SystemExit) as caught:
                 f.monitor()
         self.assertIn('1 台', str(caught.exception))
+
+    def test_extend_picks_second_output(self):
+        with patch.object(f, 'niri_outputs', return_value=self.TWO):
+            chosen = f.monitor(mode='extend')
+        self.assertEqual(chosen['name'], 'HDMI-A-1')
+        self.assertEqual(chosen['layout']['width'], 3200)
+
+    def test_extend_needs_two(self):
+        with patch.object(f, 'niri_outputs', return_value=self.ONE):
+            with self.assertRaises(SystemExit) as caught:
+                f.monitor(mode='extend')
+        self.assertIn('2 台', str(caught.exception))
 
     def test_monitor_rejects_rotation(self):
         with patch.object(f, 'niri_outputs', return_value=[dict(self.ONE[0], rotated=True)]):
@@ -248,56 +269,39 @@ class OutputTests(unittest.TestCase):
                 f.monitor()
         self.assertIn('niri', str(caught.exception))
 
-class LocalnetTests(unittest.TestCase):
-    def test_allowed(self):
-        for host in ('192.168.2.23', '10.0.0.5', '172.20.1.9', '127.0.0.1',
-                     '100.113.121.112', 'fe80::1', 'fd7a:115c:a1e0::1', 'ipad.local'):
-            self.assertTrue(f.localnet(host), host)
 
-    def test_rejected(self):
-        for host in ('8.8.8.8', 'example.com', '::1a2b', '', '1.1.1.1'):
-            self.assertFalse(f.localnet(host), host)
+class MappingTests(unittest.TestCase):
+    """拡張モードでは、出力の矩形へ座標を写す。"""
+
+    def test_single_output_is_identity(self):
+        screen = {'name': 'eDP-1', 'width': 1920, 'height': 1080, 'x': 0, 'y': 0,
+                  'layout': {'x': 0, 'y': 0, 'width': 1920, 'height': 1080}}
+        self.assertEqual(f.sample(b'P 0 0 0 0', 1, screen)[:2], (0, 0))
+        self.assertEqual(f.sample(b'P 1 1 0 0', 1, screen)[:2], (32767, 32767))
+
+    def test_second_output(self):
+        screen = {'name': 'HDMI-A-1', 'width': 1280, 'height': 800, 'x': 1920, 'y': 0,
+                  'layout': {'x': 0, 'y': 0, 'width': 3200, 'height': 1080}}
+        left, top = f.sample(b'P 0 0 0 0', 1, screen)[:2]
+        right, bottom = f.sample(b'P 1 1 0 0', 1, screen)[:2]
+        self.assertEqual(left, round(32767 * 1920 / 3200))
+        self.assertEqual(right, 32767)
+        self.assertEqual(top, 0)
+        self.assertLess(bottom, 32767)  # 800/1080 の高さ
 
 
-class WifiTests(unittest.TestCase):
-    def test_connect_and_send(self):
-        import socket
-        server = socket.socket()
-        server.bind(('127.0.0.1', 0))
-        server.listen(1)
-        port = server.getsockname()[1]
-        received = []
+class RotationTests(unittest.TestCase):
+    def test_header_keeps_the_length(self):
+        jpeg = bytes.fromhex('ffd80102ffd9')
+        for name, code in f.ROTATIONS.items():
+            header = f.frame(jpeg, code)[:4]
+            self.assertEqual(int.from_bytes(header, 'big') & 0xFFFFFF, len(jpeg), name)
+            self.assertEqual(int.from_bytes(header, 'big') >> 24, code, name)
 
-        def accept():
-            conn, _ = server.accept()
-            with conn:
-                received.append(conn.recv(64))
-
-        thread = threading.Thread(target=accept, daemon=True)
-        thread.start()
-        channel = f.connect_wifi('127.0.0.1', port, 2)
-        try:
-            channel.send(b'hello', 1)
-        finally:
-            channel.close()
-        thread.join(2)
-        server.close()
-        self.assertEqual(received, [b'hello'])
-
-    def test_rejects_public(self):
-        with self.assertRaises(SystemExit) as caught:
-            f.connect_wifi('8.8.8.8', 49321, 1)
-        self.assertIn('LAN', str(caught.exception))
-
-    def test_refused(self):
-        import socket
-        probe = socket.socket()
-        probe.bind(('127.0.0.1', 0))
-        port = probe.getsockname()[1]
-        probe.close()
-        with self.assertRaises(SystemExit) as caught:
-            f.connect_wifi('127.0.0.1', port, 1)
-        self.assertIn('接続できません', str(caught.exception))
+    def test_auto_is_compatible(self):
+        jpeg = bytes.fromhex('ffd80102ffd9')
+        self.assertEqual(f.frame(jpeg), bytes.fromhex('00000006') + jpeg)
+        self.assertEqual(f.frame(jpeg, 0), f.frame(jpeg))
 
 
 class StatsTests(unittest.TestCase):

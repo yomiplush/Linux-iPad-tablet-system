@@ -66,6 +66,7 @@ def niri_entries(data):
             mode = modes[index]
             rotated = (round(mode['width'] / scale), round(mode['height'] / scale)) != (width, height)
         entries.append({'name': entry['name'], 'width': width, 'height': height,
+                        'x': int(logical.get('x') or 0), 'y': int(logical.get('y') or 0),
                         'scale': scale, 'rotated': rotated})
     return entries
 
@@ -73,6 +74,7 @@ def niri_entries(data):
 def hyprland_entries(monitors):
     """hyprctl -j monitors の結果を共通の形にそろえる。"""
     return [{'name': m['name'], 'width': int(m['width']), 'height': int(m['height']),
+             'x': int(m.get('x') or 0), 'y': int(m.get('y') or 0),
              'scale': float(m.get('scale', 1)), 'rotated': m.get('transform', 0) != 0}
             for m in monitors]
 
@@ -99,25 +101,43 @@ def hyprland_outputs():
     return hyprland_entries(monitors)
 
 
-def monitor(name=None):
-    """キャプチャする出力を 1 台に絞って返す。name を指定すればそれを使う。"""
+def layout_of(entries):
+    """出力をまとめた論理座標の外接矩形。绝对デバイスはこの全体に写る。"""
+    left = min(entry['x'] for entry in entries)
+    top = min(entry['y'] for entry in entries)
+    right = max(entry['x'] + entry['width'] for entry in entries)
+    bottom = max(entry['y'] + entry['height'] for entry in entries)
+    return {'x': left, 'y': top, 'width': right - left, 'height': bottom - top}
+
+
+def monitor(name=None, mode='mirror'):
+    """iPad に送る出力を決める（mirror は 1 台、extend は 2 台目）。"""
     for find in (niri_outputs, hyprland_outputs):
         found = find()
         if found is None:
             continue
         if not found:
             raise SystemExit('有効な出力がありません')
+        layout = layout_of(found)
         if name is not None:
-            for entry in found:
-                if entry['name'] == name:
-                    return entry
-            raise SystemExit(f'出力 {name} が見つかりません')
-        if len(found) != 1:
-            names = ', '.join(entry['name'] for entry in found)
-            raise SystemExit(f'出力を 1 台にしてください（今は {names}）')
-        if found[0]['rotated']:
-            raise SystemExit(f'出力 {found[0]["name"]} が回転しています。回転なしで使ってください')
-        return found[0]
+            chosen = next((entry for entry in found if entry['name'] == name), None)
+            if chosen is None:
+                raise SystemExit(f'出力 {name} が見つかりません（'
+                                 + ', '.join(entry['name'] for entry in found) + '）')
+        elif mode == 'extend':
+            if len(found) < 2:
+                raise SystemExit('拡張には出力が 2 台必要です（外部モニターか HDMI のダミープラグ）。'
+                                 '1 台のときはミラーを使ってください')
+            chosen = found[1]
+        else:
+            if len(found) != 1:
+                names = ', '.join(entry['name'] for entry in found)
+                raise SystemExit(f'ミラーには出力を 1 台にしてください（今は {names}）。'
+                                 '2 台あるときは --mode extend で 2 台目を iPad に送れます')
+            chosen = found[0]
+        if chosen['rotated']:
+            raise SystemExit(f'出力 {chosen["name"]} が回転しています。回転なしで使ってください')
+        return dict(chosen, layout=layout)
     raise SystemExit('niri か Hyprland のセッションで実行してください')
 
 
@@ -137,8 +157,12 @@ def tablet():
         input_props=[e.INPUT_PROP_DIRECT])
 
 
-def sample(line, gamma):
-    """1 行の P イベントを、仮想ペンへ書く値に変換する。"""
+def sample(line, gamma, screen=None):
+    """1 行の P イベントを、仮想ペンへ書く値に変換する。
+
+    screen を渡すと、iPad が映している出力の矩形へ写す。出力が 1 台なら
+    従来と同じ 0〜32767 の全体写像になる。
+    """
     name, *values = line.split()
     if name != b'P' or len(values) != 4 or values[3] not in (b'0', b'1'):
         raise ValueError('Invalid sample')
@@ -146,7 +170,15 @@ def sample(line, gamma):
     if not all(0 <= v <= 1 for v in (x, y, p)):
         raise ValueError('Out of bounds')
     down = int(values[3])
-    return (round(32767 * x), round(32767 * y),
+    if screen is None:
+        ax, ay = x, y
+    else:
+        box = screen['layout']
+        ax = (screen['x'] + x * screen['width'] - box['x']) / box['width']
+        ay = (screen['y'] + y * screen['height'] - box['y']) / box['height']
+    ax = min(1.0, max(0.0, ax))
+    ay = min(1.0, max(0.0, ay))
+    return (round(32767 * ax), round(32767 * ay),
             max(1, round(4095 * p ** gamma)) if down else 0, down)
 
 
@@ -162,13 +194,20 @@ def emit(ui, data):
     ui.syn()
 
 
-def frame(data):
-    """4 バイトの長さと JPEG 本体を組み立てる。"""
+ROTATIONS = {'auto': 0, '0': 1, '90': 2, '180': 3, '270': 4}
+
+
+def frame(data, rotation=0):
+    """4 バイトの長さと JPEG 本体を組み立てる。
+
+    長さは 24 ビット（16,000,000 < 16,777,216）に収まるので、先頭 8 ビットを
+    iPad に渡す向きの指示に使う。0 は「iPad の向きに任せる」。
+    """
     if len(data) < 4 or len(data) > MAX_FRAME:
         raise ValueError('Invalid JPEG size')
     if not data.startswith(b'\xff\xd8') or not data.endswith(b'\xff\xd9'):
         raise ValueError('Invalid JPEG')
-    return struct.pack('!I', len(data)) + data
+    return struct.pack('!I', (int(rotation) << 24) | len(data)) + data
 
 
 def write_frame(fd, payload, timeout):
@@ -252,10 +291,11 @@ class Link:
     Krita 側で線が引きっぱなしになるため、解放は finally に置く。
     """
 
-    def __init__(self, stream, ui, gamma, on_ack=None):
+    def __init__(self, stream, ui, gamma, on_ack=None, screen=None):
         self.stream = stream
         self.ui = ui
         self.gamma = gamma
+        self.screen = screen
         self.on_ack = on_ack
         self.ready = threading.Event()
         self.stop = threading.Event()
@@ -292,7 +332,7 @@ class Link:
                     continue
                 if not line.endswith(b'\n'):
                     raise ValueError('Packet too long')
-                point = sample(line, self.gamma)
+                point = sample(line, self.gamma, self.screen)
                 self.last = point[:2]
                 if self.ui is None:
                     print(*point, flush=True)
@@ -365,6 +405,20 @@ def check(args=None):
     return 0 if all(ok for ok, _, _ in rows) else EXIT_ENV
 
 
+def list_outputs():
+    """出力の名前と位置を出す（GUI と切り分け用）。"""
+    for find in (niri_outputs, hyprland_outputs):
+        found = find()
+        if found is None:
+            continue
+        for entry in found:
+            mark = '（回転）' if entry['rotated'] else ''
+            print(f"{entry['name']}  {entry['width']}x{entry['height']}  "
+                  f"at {entry['x']},{entry['y']}{mark}")
+        return 0
+    raise SystemExit('niri か Hyprland のセッションで実行してください')
+
+
 def options(argv=None):
     parser = argparse.ArgumentParser(
         description='FoxPen USB: Wayland（niri / Hyprland）の画面を iPad に映し、Pencil 入力を仮想ペンへ送る')
@@ -376,6 +430,10 @@ def options(argv=None):
     parser.add_argument('--scale', type=float, default=1.0,
                         help='取得時の縮小率 (0.25-1.0, 既定 1.0)。0.75 で帯域と遅延が下がる')
     parser.add_argument('--output', help='キャプチャする出力名（既定は自動で 1 台を選ぶ）')
+    parser.add_argument('--mode', choices=('mirror', 'extend'), default='mirror',
+                        help='mirror は 1 台を複製、extend は 2 台目を iPad に送る')
+    parser.add_argument('--rotation', choices=tuple(ROTATIONS), default='auto',
+                        help='iPad に送る向き（auto は iPad の傾きに合わせる）')
     parser.add_argument('--transport', choices=('usb', 'wifi'), default='usb',
                         help='iPad への経路（usb は usbmuxd、wifi は LAN の TCP）')
     parser.add_argument('--host', help='Wi-Fi のときの iPad のアドレス（例 192.168.2.23）')
@@ -384,6 +442,7 @@ def options(argv=None):
     parser.add_argument('--write-timeout', type=float, default=2.0, help='1 枚を書き切る期限（秒）')
     parser.add_argument('--capture-timeout', type=float, default=3.0, help='画面取得の期限（秒）')
     parser.add_argument('--stats', action='store_true', help='取得と受信確認の所要時間を表示する')
+    parser.add_argument('--list-outputs', action='store_true', help='出力の一覧を出して終了する')
     args = parser.parse_args(argv)
     if not 0.2 <= args.gamma <= 4:
         parser.error('gamma 0.2 to 4')
@@ -530,7 +589,7 @@ def stream(channel, link, output, args, stats):
                     ['grim', '-o', output, '-s', f'{args.scale:g}', '-t', 'jpeg',
                      '-q', str(args.quality), '-'],
                     timeout=args.capture_timeout)
-                payload = frame(data)
+                payload = frame(data, ROTATIONS[args.rotation])
             except (sp.TimeoutExpired, sp.CalledProcessError, OSError, ValueError):
                 link.fail('capture')
                 return
@@ -576,9 +635,11 @@ def run(argv=None):
     args = options(argv)
     if args.check:
         return check(args)
+    if args.list_outputs:
+        return list_outputs()
     if os.geteuid() == 0:
         raise SystemExit('Run as desktop user')
-    chosen = monitor(args.output)
+    chosen = monitor(args.output, args.mode)
     stats = Stats()
     with ExitStack() as stack:
         if args.probe:
@@ -611,10 +672,10 @@ def run(argv=None):
             raise SystemExit('番号が入力されませんでした')
         if code.encode() != hello[5:11]:
             raise SystemExit('番号が一致しません')
-        link = Link(channel.reader, ui, args.gamma).start()
+        link = Link(channel.reader, ui, args.gamma, screen=chosen).start()
         route = 'Wi-Fi ' + str(args.host) if args.transport == 'wifi' else 'USB'
         print(f'Streaming {chosen["name"]} {chosen["width"]}x{chosen["height"]}'
-              f'（{route}）  Ctrl+C で停止'
+              f'（{route} / {args.mode} / 回転 {args.rotation}）  Ctrl+C で停止'
               + ('（probe: 仮想ペンなし）' if args.probe else ''))
         event('streaming', output=chosen['name'],
               width=chosen['width'], height=chosen['height'], route=route)

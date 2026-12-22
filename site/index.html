@@ -111,7 +111,7 @@
     <img src="icon.svg" alt="">
     <h1>FoxPen USB</h1>
   </header>
-  <p class="tag">PC の画面を iPad に映し、Apple Pencil の筆圧で描く。USB-C 1 本、または同じ Wi-Fi で動く試作（0.4）。</p>
+  <p class="tag">PC の画面を iPad に映し、Apple Pencil の筆圧で描く。USB-C 1 本、または同じ Wi-Fi で動く試作（0.5）。ミラーと拡張、回転の自動追従。</p>
 
   <img class="shot" src="gui.png" alt="FoxPen USB のウィンドウ。経路の USB / Wi-Fi、6 桁の入力、開始と停止が見える。">
 
@@ -126,7 +126,8 @@
     </li>
     <li><b>USB-C か Wi-Fi でつなぎ、PC で「開始」。</b><br>
       ケーブルなら iPad のロックを解除してこの PC を信頼します。メニュー（<kbd>Super</kbd>+<kbd>Space</kbd>）から
-      「FoxPen USB」を開き、経路を <b>USB</b> か <b>Wi-Fi (LAN)</b> から選んで <b>開始</b> を押します。
+      「FoxPen USB」を開き、経路を <b>USB</b> か <b>Wi-Fi (LAN)</b>、画面を <b>ミラー</b> か <b>拡張</b> から選んで <b>開始</b> を押します。
+      回転は <b>自動</b>（iPad の傾きに合わせる）か 0/90/180/270 の固定です。
       Wi-Fi のときは iPad のアドレス（例 192.168.2.23）を入れます。iPad 側は左上の
       <b>Wi-Fi</b> を押して待受を ON にしておきます。初回はローカルネットワークの許可を求められます。
       <code>/dev/uinput</code> の権限が無いときは窓の案内から用意できます。
@@ -139,7 +140,7 @@
   <p class="note">Krita はタブレットテスターで <code>FoxPen USB Tablet</code> を選び、筆圧で太さの変わるブラシを使ってください。初回は画面の中央と四隅で位置を確かめます。</p>
 
   <h2>ダウンロード</h2>
-  <p><a class="download" href="foxpen.zip" download>FoxPen 0.4 をダウンロード</a></p>
+  <p><a class="download" href="foxpen.zip" download>FoxPen 0.5 をダウンロード</a></p>
   <p class="note"><code>FoxPen.swiftpm</code>（Swift Playgrounds のアプリ）と <code>FoxPen.txt</code>（1 ファイル版）の入った zip です。PC 側は<code>git clone</code> して <code>bash install.sh</code> で入ります（sudo は使いません）。</p>
 
   <h3>iPad への入れ方</h3>
@@ -188,7 +189,9 @@
 
   <h2>できること・できないこと</h2>
   <ul>
-    <li>PC の 1 画面を複製。回転なし、拡大率 1 を前提。</li>
+    <li>PC の 1 画面を複製（ミラー）。出力が 2 台あれば、2 台目を iPad に送る拡張も使えます。</li>
+    <li>拡張は外部モニターか HDMI のダミープラグが要ります（niri に仮想出力が無いため）。</li>
+    <li>回転は自動追従のほか、0/90/180/270 で固定できます。</li>
     <li>24fps を上限に、受信確認のたびに 1 枚送る（古い映像は溜めない）。</li>
     <li>筆圧は 0〜4095 に正規化。軽い力で太くしたいときは <code>--gamma 0.7</code>。</li>
     <li>暗号化と相互認証はありません。USB 1 本か、同じ LAN の中だけで使います。Wi-Fi を ON にしている間は、同じネットワークの誰でも 49321 番に接続を試せます（6 桁は目視の確認用で、認証ではありません）。自宅など信頼できる網だけにしてください。</li>
@@ -198,6 +201,7 @@
 
   <h2>更新</h2>
   <ul>
+    <li><b>0.5</b> — ミラー／拡張の切り替え、回転の自動追従と固定。</li>
     <li><b>0.4</b> — Wi-Fi (LAN) の経路。GUI のトグルで USB と切り替え、iPad 側は左上の Wi-Fi で待受を開ける。</li>
     <li><b>0.3</b> — メニューから起動する GUI。6 桁の入力、診断、probe、権限の準備を窓で行う。</li>
     <li><b>0.2</b> — niri 対応、送信の期限、停止理由と終了コード、<code>--check</code> と <code>--stats</code>。</li>
