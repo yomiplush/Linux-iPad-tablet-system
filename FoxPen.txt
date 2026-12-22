@@ -1,15 +1,24 @@
-import SwiftUI
-import Network
 import UIKit
+import Network
 import Darwin
 
-@main
-struct FoxPenApp: App {
-    var body: some Scene { WindowGroup { Screen().ignoresSafeArea() } }
-}
-struct Screen: UIViewRepresentable {
-    func makeUIView(context: Context) -> Panel { Panel(frame: .zero) }
-    func updateUIView(_ view: Panel, context: Context) {}
+// SwiftUI の WindowGroup 経由だと、環境によっては UIView が 0 サイズのまま
+// 置かれて真っ黒になることがある。UIKit のウィンドウに直接置く。
+@UIApplicationMain
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+    var window: UIWindow?
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        let controller = UIViewController()
+        let panel = Panel(frame: window.bounds)
+        panel.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        controller.view = panel
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        self.window = window
+        return true
+    }
 }
 
 final class Panel: UIView {
@@ -42,7 +51,7 @@ final class Panel: UIView {
         status.textAlignment = .center
         status.textColor = .white
         status.font = .monospacedDigitSystemFont(ofSize: 26, weight: .medium)
-        status.text = "FoxPen • USB 待機中"
+        status.text = "FoxPen 0.5.1 • USB 待機中"
         addSubview(status)
         routeButton.addTarget(self, action: #selector(toggleLan), for: .touchUpInside)
         addSubview(routeButton)
@@ -159,13 +168,22 @@ final class Panel: UIView {
     }
     /// 向きに合わせて映像を置く。iPad が縦なら 90 度回して縦いっぱいに使う。
     private func layoutVideo() {
-        guard let image = video.image, bounds.width > 0, bounds.height > 0 else { return }
-        let degrees = angleDegrees()
-        let quarter = degrees == 90 || degrees == 270
-        let box = quarter ? CGSize(width: bounds.height, height: bounds.width) : bounds.size
-        let scale = min(box.width / image.size.width, box.height / image.size.height)
-        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        // まず画面いっぱいに置く（画像が無いときもここで整えておく）。
         video.transform = .identity
+        video.frame = bounds
+        guard let image = video.image, image.size.width > 0, image.size.height > 0,
+              bounds.width > 0, bounds.height > 0 else { return }
+        let degrees = angleDegrees()
+        if degrees == 0 { return }
+        if degrees == 180 {
+            video.transform = CGAffineTransform(rotationAngle: .pi)
+            return
+        }
+        // 90/270 度: 縦横を入れ替えた箱に収め、中心で回す。
+        let box = CGSize(width: bounds.height, height: bounds.width)
+        let scale = min(box.width / image.size.width, box.height / image.size.height)
+        guard scale.isFinite, scale > 0 else { return }
+        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
         video.bounds = CGRect(origin: .zero, size: size)
         video.center = CGPoint(x: bounds.midX, y: bounds.midY)
         video.transform = CGAffineTransform(rotationAngle: CGFloat(degrees) * .pi / 180)
