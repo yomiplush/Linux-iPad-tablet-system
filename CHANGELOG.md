@@ -8,6 +8,8 @@ Wi-Fi (LAN) の経路を追加した。USB は従来どおり。
 - `foxpen.py` に `--transport usb|wifi`、`--host`、`--port`。Wi-Fi は socket で直結し、FOX1 の手順は同じ
 - 宛先は LAN と Tailscale の中だけ許可（100.64/10、ULA、link-local、`.local`）
 - 停止時は shutdown で readline を起こしてから閉じる（読み取りスレッドのデッドロックを避ける）
+- `Package.swift` の `appIcon: .placeholder(icon: .swift)` を削除。Playgrounds の版によっては
+  `PlaceholderIcon` に `swift` が無く、マニフェストの評価に失敗する（既定のアイコンになる）
 - iPad の左上に Wi-Fi の切り替え。ON で LAN に待受を開き、アドレスを表示する。OFF は 127.0.0.1 だけで USB 専用
 - テストを 62 件に。TCP の擬似 iPad で Wi-Fi を一周させる結合テストを追加
 
