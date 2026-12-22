@@ -44,15 +44,17 @@ install -m 755 "$here/foxpen_gui.py" "$app/"
 install -m 644 "$here/share/foxpen.svg" "$icons/foxpen.svg"
 
 backend=$python
-if ! "$python" -c 'import evdev' 2>/dev/null; then
-    if command -v uv >/dev/null; then
-        echo "python-evdev を $app/venv に入れます（数十秒かかります）"
-        uv venv --quiet "$app/venv"
-        uv pip install --quiet --python "$app/venv/bin/python" evdev
-        backend=$app/venv/bin/python
-    else
-        echo "python-evdev がありません。probe だけ動きます: sudo pacman -S python-evdev" >&2
-    fi
+if "$python" -c 'import evdev' 2>/dev/null; then
+    :  # system の python で足りる
+elif [ -x "$app/venv/bin/python" ] && "$app/venv/bin/python" -c 'import evdev' 2>/dev/null; then
+    backend=$app/venv/bin/python
+elif command -v uv >/dev/null; then
+    echo "python-evdev を $app/venv に入れます（数十秒かかります）"
+    uv venv --quiet "$app/venv" 2>/dev/null || uv venv --quiet --clear "$app/venv"
+    uv pip install --quiet --python "$app/venv/bin/python" evdev
+    backend=$app/venv/bin/python
+else
+    echo "python-evdev がありません。probe だけ動きます: sudo pacman -S python-evdev" >&2
 fi
 printf '%s\n' "$backend" > "$app/backend-python"
 
