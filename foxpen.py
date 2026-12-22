@@ -24,6 +24,8 @@ MAX_FRAME = 16_000_000
 LINE_LIMIT = 160
 PORT = 49321
 HELLO_TIMEOUT = 8.0
+SCAN_PORTS = 10
+SCAN_WAIT = 2.5
 EXIT_ENV = 1
 EXIT_LINK = 2
 
@@ -565,6 +567,42 @@ def connect_wifi(host, port, timeout):
                          f'Wi-Fi の待受を ON にしてください）: {exc}')
 
 
+def greet(args):
+    """iPad の 6 桁を受け取る。塞がっている番号は飛ばして次の番号も試す。"""
+    if args.transport == 'wifi' and not localnet(args.host):
+        raise SystemExit(f'{args.host} は LAN のアドレスではありません。')
+    for offset in range(SCAN_PORTS):
+        port = args.port + offset
+        try:
+            if args.transport == 'wifi':
+                channel = connect_wifi(args.host, port, SCAN_WAIT)
+            else:
+                channel = connect_usb(port)
+        except SystemExit as exc:
+            if args.transport == 'wifi':
+                continue
+            raise exc
+        try:
+            if not select.select([channel.reader], [], [], SCAN_WAIT)[0]:
+                channel.close()
+                continue
+            line = channel.reader.readline(64)
+            if line.startswith(b'FOX1 ') and len(line) == 12 and line[5:11].isdigit():
+                return channel, line
+            channel.close()
+            if b'Connection refused' in line:
+                continue
+            raise SystemExit('FoxPen を iPad で起動してから再試行してください')
+        except SystemExit:
+            raise
+        except OSError:
+            channel.close()
+            continue
+    first, last = args.port, args.port + SCAN_PORTS - 1
+    raise SystemExit(f'{first}〜{last} 番で待ち受けていません。iPad の FoxPen を前面で'
+                     '実行し、画面に出ている番号（ポート）を確認してください')
+
+
 def stream(channel, link, output, args, stats):
     """受信確認のたびに 1 枚送る。停止理由を link に残して戻る。"""
     sent_at = 0.0
@@ -651,19 +689,8 @@ def run(argv=None):
                 raise SystemExit('python-evdev がありません（pacman -S python-evdev）')
         if ui is not None:
             stack.callback(ui.close)
-        if args.transport == 'wifi':
-            channel = connect_wifi(args.host, args.port, HELLO_TIMEOUT * 2)
-        else:
-            channel = connect_usb(args.port)
+        channel, hello = greet(args)
         stack.callback(channel.close)
-        if not select.select([channel.reader], [], [], HELLO_TIMEOUT)[0]:
-            raise SystemExit('iPad から番号が届きません（アプリを前面で起動してください）')
-        hello = channel.reader.readline(64)
-        if not hello.startswith(b'FOX1 ') or len(hello) != 12 or not hello[5:11].isdigit():
-            if b'Connection refused' in hello:
-                raise SystemExit('iPad の ' + str(args.port) + ' 番で待ち受けていません。'
-                                 'FoxPen を前面で実行したまま「開始」を押してください')
-            raise SystemExit('FoxPen を iPad で起動してから再試行してください')
         event('code', value=hello[5:11].decode())
         prompt = 'iPad に表示された6桁の番号 > ' if sys.stdout.isatty() else ''
         try:

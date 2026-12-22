@@ -125,6 +125,20 @@ class RunTests(unittest.TestCase):
         self.assertIn('Wi-Fi 127.0.0.1', out.getvalue())
         self.assertIn('16384 16384 4095 1', out.getvalue())
 
+    def test_wifi_scans_ports(self):
+        pad = WifiPad()
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            env = {'PATH': fake_path(directory)}
+            with patch.dict(os.environ, env), \
+                    patch.object(builtins, 'input', return_value='123456'), \
+                    contextlib.redirect_stdout(out):
+                code = f.run(['--probe', '--transport', 'wifi', '--host', '127.0.0.1',
+                              '--port', str(pad.port - 1), '--fps', '60'])
+        pad.close()
+        self.assertEqual(code, f.EXIT_LINK, out.getvalue())
+        self.assertIn('16384 16384 4095 1', out.getvalue())
+
     def test_wifi_requires_host(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             f.options(['--transport', 'wifi'])

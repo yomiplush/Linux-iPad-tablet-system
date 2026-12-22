@@ -288,6 +288,10 @@ class Window(Adw.ApplicationWindow):
         grid.append(self._spin_row('上限 fps', 1, 60, 1, self.options['fps'], 'fps'))
         grid.append(self._spin_row('JPEG 品質', 1, 100, 1, self.options['quality'], 'quality'))
         grid.append(self._spin_row('縮小率', 25, 100, 5, round(self.options['scale'] * 100), 'scale'))
+        grid.append(self._spin_row('待受ポート', 1024, 65535, 1, self.options['port'], 'port'))
+        note = Gtk.Label(label='iPad 側に表示された番号に合わせる（自動で隣も試します）', xalign=0)
+        note.add_css_class('dim')
+        grid.append(note)
         popover.set_child(grid)
 
         button = Gtk.MenuButton()

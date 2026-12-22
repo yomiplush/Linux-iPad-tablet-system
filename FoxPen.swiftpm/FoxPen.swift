@@ -39,7 +39,7 @@ struct ContentView: View {
                 PenLayer(link: link)
                 VStack {
                     HStack(spacing: 8) {
-                        Text("FoxPen 0.5.3")
+                        Text("FoxPen 0.5.4")
                             .font(.system(size: 11))
                             .foregroundColor(.white.opacity(0.45))
                         if link.lanEnabled {
@@ -163,7 +163,7 @@ final class FoxPenLink: ObservableObject {
     static let shared = FoxPenLink()
 
     @Published var image: UIImage?
-    @Published var status = "FoxPen 0.5.3 • USB 待機中"
+    @Published var status = "FoxPen 0.5.4 • USB 待機中"
     @Published var lanEnabled = false
     @Published var lanAddress = ""
     @Published var needsRetry = false
@@ -175,6 +175,9 @@ final class FoxPenLink: ObservableObject {
     private var lan = false
     private var last = CGPoint.zero
     private var attempts = 0
+    /// 49321 が塞がっていることがあるので、49321〜49330 を順に試す。
+    private let basePort = 49321
+    private let portCount = 10
 
     var imageSize: CGSize? { image?.size }
 
@@ -190,11 +193,13 @@ final class FoxPenLink: ObservableObject {
             tcp.noDelay = true
             let params = NWParameters(tls: nil, tcp: tcp)
             params.allowLocalEndpointReuse = true
+            let port = UInt16(basePort + attempts % portCount)
             let server: NWListener
             if lan {
-                server = try NWListener(using: params, on: 49321)
+                server = try NWListener(using: params, on: NWEndpoint.Port(rawValue: port)!)
             } else {
-                params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: 49321)
+                params.requiredLocalEndpoint = .hostPort(
+                    host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
                 server = try NWListener(using: params)
             }
             listener = server
@@ -202,11 +207,10 @@ final class FoxPenLink: ObservableObject {
                 guard let self = self else { return }
                 switch state {
                 case .ready:
-                    self.attempts = 0
                     self.needsRetry = false
                     if self.peer == nil {
-                        self.status = self.lan ? "FoxPen 0.5.3 • USB / Wi-Fi 待受中"
-                                              : "FoxPen 0.5.3 • USB 待機中"
+                        let route = self.lan ? "USB / Wi-Fi" : "USB"
+                        self.status = "FoxPen 0.5.4 • \(port) 番で待受中（\(route)）"
                     }
                 case .failed(let error):
                     // 前回の実行が 49321 番を握ったままだと EADDRINUSE (48) で落ちる。
@@ -216,17 +220,16 @@ final class FoxPenLink: ObservableObject {
                         self.lanEnabled = false
                         self.lanAddress = ""
                     }
-                    if self.attempts < 8 {
+                    if self.attempts < self.portCount - 1 {
                         self.attempts += 1
-                        self.status = "FoxPen 0.5.3 • 待受を準備中…（\(self.attempts)）"
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                        self.status = "FoxPen 0.5.4 • 待受を準備中…（\(self.basePort + self.attempts) 番）"
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                             self?.startListener()
                         }
                     } else {
                         self.needsRetry = true
-                        self.status = "49321 番が塞がっています（\(error.localizedDescription)）。"
-                            + "前回の実行が残っていることがあります。iPad を再起動するか、"
-                            + "しばらく待って「再試行」を押してください。"
+                        self.status = "49321〜49330 番が全部塞がっています"
+                            + "（\(error.localizedDescription)）。iPad を再起動してから「再試行」を押してください。"
                     }
                 default:
                     break
@@ -257,7 +260,7 @@ final class FoxPenLink: ObservableObject {
     func retryBind() {
         attempts = 0
         needsRetry = false
-        status = "FoxPen 0.5.3 • 待受を準備中…（1）"
+        status = "FoxPen 0.5.4 • 待受を準備中…（1）"
         startListener()
     }
 
@@ -267,7 +270,7 @@ final class FoxPenLink: ObservableObject {
         lanEnabled = lan
         lanAddress = lan ? (localIPv4() ?? "IP 不明") + ":49321" : ""
         startListener()
-        status = lan ? "FoxPen 0.5.3 • USB / Wi-Fi 待受中" : "FoxPen 0.5.3 • USB 待機中"
+        status = lan ? "FoxPen 0.5.4 • USB / Wi-Fi 待受中" : "FoxPen 0.5.4 • USB 待機中"
     }
 
     private func accept(_ connection: NWConnection) {
@@ -297,7 +300,7 @@ final class FoxPenLink: ObservableObject {
         image = nil
         buffer.removeAll()
         expected = 0
-        status = lan ? "FoxPen 0.5.3 • USB / Wi-Fi 再接続待ち" : "FoxPen 0.5.3 • USB 再接続待ち"
+        status = lan ? "FoxPen 0.5.4 • USB / Wi-Fi 再接続待ち" : "FoxPen 0.5.4 • USB 再接続待ち"
     }
 
     private func send(_ text: String) {

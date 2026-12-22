@@ -72,6 +72,7 @@ class CommandTests(unittest.TestCase):
         self.assertNotIn('--probe', args)
         self.assertEqual(args[args.index('--fps') + 1], '24')
         self.assertEqual(args[args.index('--quality') + 1], '80')
+        self.assertEqual(args[args.index('--port') + 1], '49321')
         self.assertEqual(args[args.index('--scale') + 1], '1')
 
     def test_wifi(self):
