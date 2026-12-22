@@ -139,8 +139,19 @@
   <p class="note">Krita はタブレットテスターで <code>FoxPen USB Tablet</code> を選び、筆圧で太さの変わるブラシを使ってください。初回は画面の中央と四隅で位置を確かめます。</p>
 
   <h2>ダウンロード</h2>
-  <p><a class="download" href="foxpen.zip" download>FoxPen 0.3 をダウンロード</a></p>
-  <p class="note">iPad 用の Swift Playgrounds プロジェクト（<code>FoxPen.swiftpm</code>）、<code>FoxPen.txt</code>、README、設計書、ライセンスの入った zip です。PC 側は<code>git clone</code> して <code>bash install.sh</code> で入ります（sudo は使いません）。</p>
+  <p><a class="download" href="foxpen.zip" download>FoxPen 0.4 をダウンロード</a></p>
+  <p class="note"><code>FoxPen.swiftpm</code>（Swift Playgrounds のアプリ）と <code>FoxPen.txt</code>（1 ファイル版）の入った zip です。PC 側は<code>git clone</code> して <code>bash install.sh</code> で入ります（sudo は使いません）。</p>
+
+  <h3>iPad への入れ方</h3>
+  <ol>
+    <li>Safari でこのページを開き、上のボタンで zip を保存します。</li>
+    <li>ファイル App →「ダウンロード」→ <code>foxpen.zip</code> をタップして展開します。</li>
+    <li><b>A</b>: 出てきた <code>FoxPen.swiftpm</code> をタップ（または長押し → 共有 → Swift Playgrounds）。<br>
+      <b>B</b>: 開けないときは、Swift Playgrounds で「新規 App」を作り、中身を全部消して
+      <code>FoxPen.txt</code> の全文を貼り付けます（<code>@main</code> は 1 つだけ）。</li>
+    <li>▶ を押して「USB 待機中」が出れば準備完了です。</li>
+  </ol>
+  <p class="note">開けないときの定番: ダウンロード（iCloud）の中だと開めないことがあります。「この iPad 内」へ移してから開いてください。それでも駄目なら B の貼り付けが確実です。</p>
 
   <h2>うまくいかないとき</h2>
   <table>

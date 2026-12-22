@@ -16,7 +16,7 @@ AUTHELIA_CONF=/home/yomiplush/authelia/config/configuration.yml
 
 echo "== 1. アプリのダウンロードを作る =="
 rm -f "$SITE/foxpen.zip"
-( cd "$ROOT" && zip -qr "$SITE/foxpen.zip" FoxPen.swiftpm FoxPen.txt LICENSE README.md )
+( cd "$ROOT" && zip -qr "$SITE/foxpen.zip" FoxPen.swiftpm FoxPen.txt )
 echo "   $(du -h "$SITE/foxpen.zip" | cut -f1) $SITE/foxpen.zip"
 
 echo "== 2. 静的ファイル =="
