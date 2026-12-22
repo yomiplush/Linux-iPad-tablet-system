@@ -24,7 +24,7 @@ bash install.sh
 - `~/.local/share/foxpen/` に `foxpen.py`、`foxpen_gui.py`、`foxpen_ui.py`
 - 仮想ペン用の python-evdev を `uv` で `~/.local/share/foxpen/venv` に。system の Python に既にあればそれを使う
 - アイコン `~/.local/share/icons/hicolor/scalable/apps/foxpen.svg`
-- `~/.local/share/applications/foxpen.desktop`（メニューの「FoxPen USB」）
+- `~/.local/share/applications/dev.yomiplush.FoxPen.desktop`（メニューの「FoxPen USB」。名前はアプリ ID と同じ）
 
 メニューは Super+Space。窓の見かたは次のとおり。
 
