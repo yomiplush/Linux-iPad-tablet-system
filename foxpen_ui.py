@@ -5,6 +5,7 @@ foxpen.py は `FOXPEN_EVENTS=1` のとき、stderr に 1 行ずつ JSON を出�
 """
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -79,6 +80,39 @@ def command(python, script, options):
              '--quality', str(int(options.get('quality', 80))),
              '--scale', f"{float(options.get('scale', 1.0)):g}"]
     return args
+
+
+def cleanup_stale(script, exclude='foxpen_gui.py'):
+    """前回の残り（同じ foxpen.py と inetcat）を止めて、PID の一覧を返す。
+
+    GUI が異常終了すると foxpen.py と inetcat が残り、iPad 側の 1 本だけの
+    接続枠を塞いでいた。自分自身と GUI は消さない。
+    """
+    stopped = []
+    if not os.path.isdir('/proc'):
+        return stopped
+    me = os.getpid()
+    for entry in os.listdir('/proc'):
+        if not entry.isdigit():
+            continue
+        pid = int(entry)
+        if pid == me:
+            continue
+        try:
+            with open(f'/proc/{pid}/cmdline', 'rb') as handle:
+                parts = handle.read().split(b'\0')
+            with open(f'/proc/{pid}/comm', encoding='utf-8', errors='replace') as handle:
+                comm = handle.read().strip()
+        except OSError:
+            continue
+        line = b' '.join(parts).decode('utf-8', 'replace')
+        if comm == 'inetcat' or (script in line and exclude not in line):
+            try:
+                os.kill(pid, signal.SIGTERM)
+                stopped.append(pid)
+            except OSError:
+                pass
+    return stopped
 
 
 def parse_event(line):

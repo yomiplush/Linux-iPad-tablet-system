@@ -140,7 +140,7 @@
   <p class="note">Krita はタブレットテスターで <code>FoxPen USB Tablet</code> を選び、筆圧で太さの変わるブラシを使ってください。初回は画面の中央と四隅で位置を確かめます。</p>
 
   <h2>ダウンロード</h2>
-  <p><a class="download" href="foxpen.zip?v=0.5.2" download>FoxPen 0.5.2 をダウンロード</a></p>
+  <p><a class="download" href="foxpen.zip?v=0.5.3" download>FoxPen 0.5.3 をダウンロード</a></p>
   <p class="note"><code>FoxPen.swiftpm</code>（Swift Playgrounds のアプリ）と <code>FoxPen.txt</code>（1 ファイル版）の入った zip です。PC 側は<code>git clone</code> して <code>bash install.sh</code> で入ります（sudo は使いません）。</p>
 
   <h3>iPad への入れ方</h3>
@@ -157,6 +157,10 @@
   <h2>うまくいかないとき</h2>
   <table>
     <tr><th>症状</th><th>見るところ</th></tr>
+    <tr>
+      <td>49321 番が塞がっています</td>
+      <td>前回の実行が iPad 側に残っています。iPad を再起動するか、少し待って「再試行」を押してください。PC 側の GUI は、開始のたびに前回の残りを止めます。</td>
+    </tr>
     <tr>
       <td>Wi-Fi でつながらない</td>
       <td>iPad の左上が <b>Wi-Fi ON</b> か、同じネットワークか、アドレスが合っているか（iPad の 設定 &gt; Wi-Fi &gt; 接続中 &gt; IP アドレス）。初回はローカルネットワークの許可も必要です。</td>

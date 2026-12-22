@@ -9,7 +9,7 @@ import Darwin
 
 @main
 struct FoxPenApp: App {
-    @StateObject private var link = FoxPenLink()
+    @StateObject private var link = FoxPenLink.shared
     var body: some Scene {
         WindowGroup {
             ContentView(link: link)
@@ -19,6 +19,7 @@ struct FoxPenApp: App {
 
 struct ContentView: View {
     @ObservedObject var link: FoxPenLink
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         GeometryReader { geo in
@@ -38,7 +39,7 @@ struct ContentView: View {
                 PenLayer(link: link)
                 VStack {
                     HStack(spacing: 8) {
-                        Text("FoxPen 0.5.2")
+                        Text("FoxPen 0.5.3")
                             .font(.system(size: 11))
                             .foregroundColor(.white.opacity(0.45))
                         if link.lanEnabled {
@@ -47,6 +48,15 @@ struct ContentView: View {
                                 .foregroundColor(.white.opacity(0.45))
                         }
                         Spacer()
+                        if link.needsRetry {
+                            Button("再試行") { link.retryBind() }
+                                .font(.system(size: 12, weight: .semibold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Color.red.opacity(0.8))
+                                .foregroundColor(.white)
+                                .cornerRadius(8)
+                        }
                         Button(link.lanEnabled ? "Wi-Fi ON" : "Wi-Fi") {
                             link.toggleLan()
                         }
@@ -64,6 +74,13 @@ struct ContentView: View {
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .ignoresSafeArea()
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                link.resume()
+            } else {
+                link.pause()
+            }
+        }
     }
 }
 
@@ -142,10 +159,14 @@ final class PenView: UIView {
 
 /// 待受・受信・ペンの送信。すべて main キューで動かす。
 final class FoxPenLink: ObservableObject {
+    /// Playgrounds がビューを作り直しても待受を二重に張らないよう 1 つに固定する。
+    static let shared = FoxPenLink()
+
     @Published var image: UIImage?
-    @Published var status = "FoxPen 0.5.2 • USB 待機中"
+    @Published var status = "FoxPen 0.5.3 • USB 待機中"
     @Published var lanEnabled = false
     @Published var lanAddress = ""
+    @Published var needsRetry = false
 
     private var listener: NWListener?
     private var peer: NWConnection?
@@ -153,6 +174,7 @@ final class FoxPenLink: ObservableObject {
     private var expected = 0
     private var lan = false
     private var last = CGPoint.zero
+    private var attempts = 0
 
     var imageSize: CGSize? { image?.size }
 
@@ -177,14 +199,37 @@ final class FoxPenLink: ObservableObject {
             }
             listener = server
             server.stateUpdateHandler = { [weak self] state in
-                guard case .failed(let error) = state, let self = self else { return }
-                self.status = error.localizedDescription
-                if self.lan {
-                    self.lan = false
-                    self.lanEnabled = false
-                    self.lanAddress = ""
-                    self.startListener()
-                    self.status = "FoxPen 0.5.2 • USB 待機中"
+                guard let self = self else { return }
+                switch state {
+                case .ready:
+                    self.attempts = 0
+                    self.needsRetry = false
+                    if self.peer == nil {
+                        self.status = self.lan ? "FoxPen 0.5.3 • USB / Wi-Fi 待受中"
+                                              : "FoxPen 0.5.3 • USB 待機中"
+                    }
+                case .failed(let error):
+                    // 前回の実行が 49321 番を握ったままだと EADDRINUSE (48) で落ちる。
+                    // 少し待って張り直し、それでも駄目なら再試行ボタンを出す。
+                    if self.lan {
+                        self.lan = false
+                        self.lanEnabled = false
+                        self.lanAddress = ""
+                    }
+                    if self.attempts < 8 {
+                        self.attempts += 1
+                        self.status = "FoxPen 0.5.3 • 待受を準備中…（\(self.attempts)）"
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                            self?.startListener()
+                        }
+                    } else {
+                        self.needsRetry = true
+                        self.status = "49321 番が塞がっています（\(error.localizedDescription)）。"
+                            + "前回の実行が残っていることがあります。iPad を再起動するか、"
+                            + "しばらく待って「再試行」を押してください。"
+                    }
+                default:
+                    break
                 }
             }
             server.newConnectionHandler = { [weak self] conn in self?.accept(conn) }
@@ -194,13 +239,35 @@ final class FoxPenLink: ObservableObject {
         }
     }
 
+    /// 画面が前面から外れたら待受を手放す（次に開いたときに素早く張り直せる）。
+    func pause() {
+        listener?.cancel()
+        listener = nil
+        attempts = 0
+    }
+
+    /// 前面に戻ったら張り直す。既に張ってあれば何もしない。
+    func resume() {
+        guard listener == nil else { return }
+        attempts = 0
+        needsRetry = false
+        startListener()
+    }
+
+    func retryBind() {
+        attempts = 0
+        needsRetry = false
+        status = "FoxPen 0.5.3 • 待受を準備中…（1）"
+        startListener()
+    }
+
     func toggleLan() {
         guard peer == nil else { return }
         lan.toggle()
         lanEnabled = lan
         lanAddress = lan ? (localIPv4() ?? "IP 不明") + ":49321" : ""
         startListener()
-        status = lan ? "FoxPen 0.5.2 • USB / Wi-Fi 待受中" : "FoxPen 0.5.2 • USB 待機中"
+        status = lan ? "FoxPen 0.5.3 • USB / Wi-Fi 待受中" : "FoxPen 0.5.3 • USB 待機中"
     }
 
     private func accept(_ connection: NWConnection) {
@@ -230,7 +297,7 @@ final class FoxPenLink: ObservableObject {
         image = nil
         buffer.removeAll()
         expected = 0
-        status = lan ? "FoxPen 0.5.2 • USB / Wi-Fi 再接続待ち" : "FoxPen 0.5.2 • USB 再接続待ち"
+        status = lan ? "FoxPen 0.5.3 • USB / Wi-Fi 再接続待ち" : "FoxPen 0.5.3 • USB 再接続待ち"
     }
 
     private func send(_ text: String) {

@@ -464,6 +464,9 @@ class Window(Adw.ApplicationWindow):
         self._status('接続待ち', '', running=True)
         self.start_button.set_sensitive(False)
         self.stop_button.set_sensitive(True)
+        stopped = ui.cleanup_stale(BACKEND)
+        if stopped:
+            self._append(f'前回の残りを止めました: {", ".join(str(pid) for pid in stopped)}')
         self._append('foxpen.py を起動しました')
         self.session = ui.Session(
             ui.backend_python(APP_DIR), BACKEND, self.options,

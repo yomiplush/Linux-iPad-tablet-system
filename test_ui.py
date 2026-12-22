@@ -109,6 +109,13 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(ui.backend_python(directory), sys.executable)
 
 
+class CleanupTests(unittest.TestCase):
+    def test_returns_list_and_keeps_self(self):
+        stopped = ui.cleanup_stale('/nonexistent/foxpen.py')
+        self.assertIsInstance(stopped, list)
+        self.assertNotIn(os.getpid(), stopped)
+
+
 class EventTests(unittest.TestCase):
     def test_parse(self):
         self.assertEqual(ui.parse_event('{"event": "code", "value": "1"}'),
