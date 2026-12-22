@@ -378,6 +378,8 @@ def check(args=None):
     add(bool(shutil.which('niri') or shutil.which('hyprctl')), 'コンポジタ（niri か Hyprland）',
         'niri-session で起動する')
     add(bool(shutil.which('grim')), 'grim', 'pacman -S grim')
+    add(bool(shutil.which('systemd-inhibit')), 'systemd-inhibit（画面スリープ抑止）',
+        'systemd の標準コマンドを入れる')
     if transport == 'usb':
         for command, hint in (('idevice_id', 'pacman -S libusbmuxd'),
                               ('inetcat', 'pacman -S libimobiledevice')):
@@ -585,6 +587,29 @@ def connect_wifi(host, port, timeout):
                          f'Wi-Fi の待受を ON にしてください）: {exc}')
 
 
+def start_inhibitor():
+    """画面がスリープすると niri が描かず grim が返らない。送っている間だけ抑止する。"""
+    if not shutil.which('systemd-inhibit'):
+        return None
+    try:
+        return sp.Popen(
+            ['systemd-inhibit', '--what=idle', '--who=FoxPen',
+             '--why=画面を iPad に送っている間はスリープさせない', 'sleep', 'infinity'],
+            stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    except OSError:
+        return None
+
+
+def stop_inhibitor(proc):
+    if proc is None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=2)
+    except sp.TimeoutExpired:
+        proc.kill()
+
+
 def greet(args):
     """iPad の 6 桁を受け取る。塞がっている番号は飛ばして次の番号も試す。"""
     if args.transport == 'wifi' and not localnet(args.host):
@@ -709,6 +734,9 @@ def run(argv=None):
             stack.callback(ui.close)
         channel, hello = greet(args)
         stack.callback(channel.close)
+        inhibitor = start_inhibitor()
+        if inhibitor is not None:
+            stack.callback(stop_inhibitor, inhibitor)
         event('code', value=hello[5:11].decode())
         prompt = 'iPad に表示された6桁の番号 > ' if sys.stdout.isatty() else ''
         try:
