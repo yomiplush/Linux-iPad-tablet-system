@@ -26,6 +26,8 @@ bash install.sh
 - アイコン `~/.local/share/icons/hicolor/scalable/apps/foxpen.svg`
 - `~/.local/share/applications/dev.yomiplush.FoxPen.desktop`（メニューの「FoxPen USB」。名前はアプリ ID と同じ）
 
+![FoxPen USB の窓](docs/gui.png)
+
 メニューは Super+Space。窓の見かたは次のとおり。
 
 | 場所 | 内容 |
