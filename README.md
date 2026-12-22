@@ -2,7 +2,7 @@
 
 詳細な通信仕様、検証項目と改良計画は [設計書.md](設計書.md)、版ごとの変更は [CHANGELOG.md](CHANGELOG.md) を参照。
 
-1台の横向き・回転なしの出力（niri、Hyprlandも可）をiPadにミラー表示する。対象機はThinkPad X13 Gen 1（Ryzen 5 PRO 4650U、Radeon Vega、1920×1080、拡大率1）で、Omarchy標準のniriを使う。外部モニターを外し、作業を保存し、通知や個人情報を閉じる。iPadOS 17以降、Apple Pencil 第2世代、データ通信対応USB-Cケーブルを想定。PC側はメニューから起動する GUI もある（[GUI](#guiメニューから起動)）。Linux側のロジックのみテスト済み（52件）。Swiftビルドと実機の組み合わせは未検証。
+1台の横向き・回転なしの出力（niri、Hyprlandも可）をiPadにミラー表示する。対象機はThinkPad X13 Gen 1（Ryzen 5 PRO 4650U、Radeon Vega、1920×1080、拡大率1）で、Omarchy標準のniriを使う。外部モニターを外し、作業を保存し、通知や個人情報を閉じる。iPadOS 17以降、Apple Pencil 第2世代、データ通信対応USB-Cケーブルを想定。PC側はメニューから起動する GUI もある（[GUI](#guiメニューから起動)）。Linux側のロジックのみテスト済み（53件）。Swiftビルドと実機の組み合わせは未検証。
 
 ## 0.3 の変更
 
@@ -10,6 +10,10 @@
 - 仮想ペンの権限が無いときは、窓から pkexec で一時 ACL を用意できる
 - `foxpen.py` は `FOXPEN_EVENTS=1` のとき、番号・転送開始・停止理由を JSON 1 行で出す。GUI はこれだけを見る
 - 停止理由と終了コード、送信の期限、niri 対応は 0.2 のまま
+
+## 使い方のページ
+
+Tailscale の中から <https://foxpen.yomiplush.dev/> を開くと、手順とつまずきどころをまとめたページがあります（Authelia の 2 段階認証、`plushiesdealer@gmail.com` のみ）。Tailscale の外では 404 を返します。中身は [site/index.html](site/index.html) で、`bash site/apply.sh` が nginx と Authelia と DNS をまとめて適用します。
 
 ## GUI（メニューから起動）
 
@@ -26,7 +30,7 @@ bash install.sh
 - アイコン `~/.local/share/icons/hicolor/scalable/apps/foxpen.svg`
 - `~/.local/share/applications/dev.yomiplush.FoxPen.desktop`（メニューの「FoxPen USB」。名前はアプリ ID と同じ）
 
-![FoxPen USB の窓](docs/gui.png)
+![FoxPen USB の窓](site/gui.png)
 
 メニューは Super+Space。窓の見かたは次のとおり。
 

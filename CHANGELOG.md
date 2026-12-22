@@ -11,9 +11,13 @@
 - `/dev/uinput` に書けないときは pkexec の認証で一時 ACL を用意できる
 - 仮想ペン用の python-evdev は `uv` で venv に入れる（system に既にあればそれを使う）
 
+### 使い方のページ（site/）
+- `https://foxpen.yomiplush.dev/` に手順・切り分け・ダウンロードをまとめた。Tailscale 内のみ、Authelia 2FA、Tailscale 外は 404
+- `Connection refused` のときは「49321 番で待ち受けていない」と具体的に案内する
+
 ### PC（foxpen.py）
 - `FOXPEN_EVENTS=1` で番号・転送開始・停止理由を JSON 1 行で stderr へ出す。tty でないときはプロンプトを出さない
-- 単体テストを 52 件に増やし、GUI が使う Session で foxpen.py を一周させる結合テストを追加
+- 単体テストを 53 件に増やし、GUI が使う Session で foxpen.py を一周させる結合テストを追加
 
 ### iPad
 - 表示版を 0.3 に更新（中身は 0.2 と同じ）

@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>FoxPen USB — iPad を液タブにする</title>
+<meta name="description" content="PC の画面を iPad に映し、Apple Pencil の筆圧で Krita に描く。USB-C 1 本で動く試作。">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #16161a;
+    --panel: #1e1e23;
+    --line: #2e2e36;
+    --text: #e8e8ec;
+    --dim: #a0a0ad;
+    --accent: #ff8f4d;
+    --ok: #7ddc9b;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.75 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    padding: 32px 20px 64px;
+  }
+  main { max-width: 720px; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 14px; margin-bottom: 4px; }
+  header img { width: 44px; height: 44px; border-radius: 12px; }
+  h1 { font-size: 1.55rem; margin: 0; letter-spacing: .01em; }
+  .tag { color: var(--dim); font-size: .85rem; margin: 0 0 28px 58px; }
+  h2 {
+    font-size: 1.05rem;
+    margin: 40px 0 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  p { margin: 0 0 14px; }
+  ol, ul { margin: 0 0 14px; padding-left: 1.3em; }
+  li { margin-bottom: 8px; }
+  li b { color: var(--text); }
+  .steps { counter-reset: step; list-style: none; padding: 0; }
+  .steps li {
+    counter-increment: step;
+    position: relative;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px 16px 14px 52px;
+    margin-bottom: 10px;
+  }
+  .steps li::before {
+    content: counter(step);
+    position: absolute;
+    left: 14px; top: 16px;
+    width: 24px; height: 24px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #22160e;
+    font-weight: 700;
+    font-size: .8rem;
+    line-height: 24px;
+    text-align: center;
+  }
+  code, kbd {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: .92em;
+    background: #26262d;
+    border-radius: 6px;
+    padding: .1em .35em;
+  }
+  kbd { border: 1px solid var(--line); }
+  pre {
+    background: #101014;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 14px;
+    overflow-x: auto;
+    font-size: .88rem;
+    line-height: 1.6;
+  }
+  pre code { background: none; padding: 0; }
+  table { width: 100%; border-collapse: collapse; font-size: .93rem; margin-bottom: 14px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 600; white-space: nowrap; }
+  .shot { width: 100%; border-radius: 14px; border: 1px solid var(--line); margin: 8px 0 20px; }
+  .note { color: var(--dim); font-size: .9rem; }
+  .download {
+    display: inline-block;
+    background: var(--accent);
+    color: #22160e;
+    font-weight: 700;
+    text-decoration: none;
+    border-radius: 10px;
+    padding: 11px 20px;
+    margin: 2px 0 10px;
+  }
+  .badge { color: var(--ok); }
+  footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--dim); font-size: .85rem; }
+  @media (max-width: 480px) {
+    body { padding: 20px 16px 48px; }
+    th { white-space: normal; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="icon.svg" alt="">
+    <h1>FoxPen USB</h1>
+  </header>
+  <p class="tag">PC の画面を iPad に映し、Apple Pencil の筆圧で描く。USB-C 1 本で動く試作（0.3）。</p>
+
+  <img class="shot" src="gui.png" alt="FoxPen USB のウィンドウ。待機中と、開始・停止・probe の切り替えが見える。">
+
+  <h2>これは何</h2>
+  <p>Linux（Omarchy / niri）の画面を JPEG にして USB 経由で iPad に送り、iPad の Apple Pencil の座標と筆圧を PC の仮想ペンとして返します。iPad 側で Krita を開き、PC の画面越しに線を引くと、そのまま PC の Krita に描けます。Wi-Fi も外部サーバーも使いません。</p>
+
+  <h2>使い方</h2>
+  <ol class="steps">
+    <li><b>iPad で FoxPen を起動する。</b><br>
+      Swift Playgrounds で <code>FoxPen.swiftpm</code> を開いて実行し、「USB 待機中」が出たらそのまま前面に置きます。
+      うまく開けないときは同梱の <code>FoxPen.txt</code> を新しい App に貼り付けます。
+    </li>
+    <li><b>USB-C でつなぎ、PC で「開始」。</b><br>
+      iPad のロックを解除して、この PC を信頼します。メニュー（<kbd>Super</kbd>+<kbd>Space</kbd>）から
+      「FoxPen USB」を開き、<b>開始</b> を押します。<code>/dev/uinput</code> の権限が無いときは窓の案内から用意できます。
+    </li>
+    <li><b>6 桁の数字を合わせる。</b><br>
+      iPad に出た 6 桁を PC の窓に入れて送信します。一致したときだけ転送が始まります。
+      番号は接続のたびに変わります。
+    </li>
+  </ol>
+  <p class="note">Krita はタブレットテスターで <code>FoxPen USB Tablet</code> を選び、筆圧で太さの変わるブラシを使ってください。初回は画面の中央と四隅で位置を確かめます。</p>
+
+  <h2>ダウンロード</h2>
+  <p><a class="download" href="foxpen.zip" download>FoxPen 0.3 をダウンロード</a></p>
+  <p class="note">iPad 用の Swift Playgrounds プロジェクト（<code>FoxPen.swiftpm</code>）、<code>FoxPen.txt</code>、README、設計書、ライセンスの入った zip です。PC 側は<code>git clone</code> して <code>bash install.sh</code> で入ります（sudo は使いません）。</p>
+
+  <h2>うまくいかないとき</h2>
+  <table>
+    <tr><th>症状</th><th>見るところ</th></tr>
+    <tr>
+      <td><code>Connection refused</code></td>
+      <td>iPad の 49321 番で誰も待っていません。FoxPen が<b>前面で実行中</b>か確かめてから、もう一度「開始」を押します。Swift Playgrounds の実行が止まっていると必ずこうなります。</td>
+    </tr>
+    <tr>
+      <td>6 桁が出ない</td>
+      <td>アプリが前面に無いか、起動直後です。iPad の FoxPen を開き直してから「開始」。</td>
+    </tr>
+    <tr>
+      <td>映像が出ない</td>
+      <td><code>grim -t jpeg - &gt; /dev/null</code> を単体で試します。失敗するなら niri のセッションの外で動かしています。</td>
+    </tr>
+    <tr>
+      <td>筆圧が一定</td>
+      <td>USB-C 充電モデルの Apple Pencil は筆圧に非対応です。probe で値が動くか確認します。</td>
+    </tr>
+    <tr>
+      <td>線がずれる</td>
+      <td>出力は 1 台・回転なし・拡大率 1 にします。外部モニターを外すと直ることが多いです。</td>
+    </tr>
+    <tr>
+      <td>途中で止まる</td>
+      <td>窓のログの停止理由を見ます。<code>ack</code> は iPad が受け取っていない、<code>write</code> は送信が詰まった、<code>capture</code> は grim の失敗、<code>peer</code> は USB の切断です。</td>
+    </tr>
+  </table>
+
+  <h2>できること・できないこと</h2>
+  <ul>
+    <li>PC の 1 画面を複製。回転なし、拡大率 1 を前提。</li>
+    <li>24fps を上限に、受信確認のたびに 1 枚送る（古い映像は溜めない）。</li>
+    <li>筆圧は 0〜4095 に正規化。軽い力で太くしたいときは <code>--gamma 0.7</code>。</li>
+    <li>暗号化と相互認証はありません。USB 1 本、信頼した端末だけで使います。</li>
+    <li>拡張デスクトップ、傾き、ホバー、指のジェスチャー、自動再接続は未対応。</li>
+    <li>描画遅延はまだ測っていません（<code>--stats</code> で取得と受信確認は見られます）。</li>
+  </ul>
+
+  <h2>更新</h2>
+  <ul>
+    <li><b>0.3</b> — メニューから起動する GUI。6 桁の入力、診断、probe、権限の準備を窓で行う。</li>
+    <li><b>0.2</b> — niri 対応、送信の期限、停止理由と終了コード、<code>--check</code> と <code>--stats</code>。</li>
+    <li><b>0.1</b> — 最初の試作。ミラー表示、6 桁、JPEG 転送、仮想ペン。</li>
+  </ul>
+
+  <footer>
+    このページは Tailscale の中だけにあります。Authelia の 2 段階認証を通った
+    <code>plushiesdealer@gmail.com</code> 以外は開けません。Tailscale の外では 404 を返します。
+  </footer>
+</main>
+</body>
+</html>

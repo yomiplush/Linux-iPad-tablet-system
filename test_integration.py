@@ -78,6 +78,22 @@ class RunTests(unittest.TestCase):
             f.run(['--probe'])
         self.assertEqual(str(caught.exception), '番号が一致しません')
 
+    def test_connection_refused_message(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = fake_path(directory)
+            refused = os.path.join(directory, 'inetcat')
+            with open(refused, 'w', encoding='utf-8') as handle:
+                handle.write('#!/usr/bin/env python3\n'
+                             'print("Error connecting to device: Connection refused", flush=True)\n'
+                             'raise SystemExit(1)\n')
+            os.chmod(refused, 0o755)
+            with patch.dict(os.environ, {'PATH': path}), \
+                    patch.object(builtins, 'input', return_value='123456'), \
+                    contextlib.redirect_stdout(io.StringIO()), \
+                    self.assertRaises(SystemExit) as caught:
+                f.run(['--probe'])
+        self.assertIn('49321', str(caught.exception))
+
     def test_check_rows(self):
         out = io.StringIO()
         with patch.dict(os.environ, self.env), contextlib.redirect_stdout(out):

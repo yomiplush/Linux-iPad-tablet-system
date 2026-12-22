@@ -492,6 +492,9 @@ def run(argv=None):
             raise SystemExit('iPad から番号が届きません（アプリを前面で起動してください）')
         hello = proc.stdout.readline(64)
         if not hello.startswith(b'FOX1 ') or len(hello) != 12 or not hello[5:11].isdigit():
+            if b'Connection refused' in hello:
+                raise SystemExit('iPad の 49321 番で待ち受けていません。FoxPen を前面で'
+                                 '実行したまま「開始」を押してください')
             raise SystemExit('FoxPen を iPad で起動してから再試行してください')
         event('code', value=hello[5:11].decode())
         prompt = 'iPad に表示された6桁の番号 > ' if sys.stdout.isatty() else ''
