@@ -1,0 +1,149 @@
+"""foxpen_ui のテスト。GTK を使わないので、表示のない環境でも走る。"""
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+
+import foxpen_ui as ui
+
+FAKE = '''\
+import json, sys
+print(json.dumps({"event": "code", "value": "123456"}), flush=True)
+print("おはよう", flush=True)
+code = sys.stdin.readline().strip()
+print("code:" + code, flush=True)
+print(json.dumps({"event": "stop", "reason": "user", "message": "テスト"}), flush=True)
+sys.exit(0)
+'''
+
+SLEEP = '''\
+import sys
+print("started", flush=True)
+line = sys.stdin.readline()
+print("done", flush=True)
+'''
+
+
+def wait_for(predicate, timeout=10.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+class OptionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = os.path.join(self.temp.name, 'foxpen', 'gui.json')
+
+    def test_round_trip(self):
+        options = dict(ui.DEFAULTS, probe=True, fps=30, scale=0.75)
+        ui.save_options(options, self.path)
+        self.assertEqual(ui.load_options(self.path), options)
+
+    def test_missing_file_gives_defaults(self):
+        self.assertEqual(ui.load_options(self.path), ui.DEFAULTS)
+
+    def test_broken_file_gives_defaults(self):
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, 'w', encoding='utf-8') as handle:
+            handle.write('{not json')
+        self.assertEqual(ui.load_options(self.path), ui.DEFAULTS)
+
+    def test_unknown_keys_are_dropped(self):
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, 'w', encoding='utf-8') as handle:
+            json.dump({'fps': 12, 'nonsense': 1}, handle)
+        loaded = ui.load_options(self.path)
+        self.assertEqual(loaded['fps'], 12)
+        self.assertNotIn('nonsense', loaded)
+
+
+class CommandTests(unittest.TestCase):
+    def test_defaults(self):
+        args = ui.command('/usr/bin/python3', 'foxpen.py', ui.DEFAULTS)
+        self.assertEqual(args[:3], ['/usr/bin/python3', '-B', 'foxpen.py'])
+        self.assertIn('--stats', args)
+        self.assertNotIn('--probe', args)
+        self.assertEqual(args[args.index('--fps') + 1], '24')
+        self.assertEqual(args[args.index('--quality') + 1], '80')
+        self.assertEqual(args[args.index('--scale') + 1], '1')
+
+    def test_probe_and_scale(self):
+        args = ui.command('python3', 'foxpen.py', dict(ui.DEFAULTS, probe=True, scale=0.75, fps=12))
+        self.assertIn('--probe', args)
+        self.assertEqual(args[args.index('--scale') + 1], '0.75')
+        self.assertEqual(args[args.index('--fps') + 1], '12')
+
+
+class BackendTests(unittest.TestCase):
+    def test_written_python_wins(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with open(os.path.join(directory, 'backend-python'), 'w', encoding='utf-8') as handle:
+                handle.write(sys.executable + '\n')
+            self.assertEqual(ui.backend_python(directory), sys.executable)
+
+    def test_falls_back_to_current(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertTrue(os.path.exists(ui.backend_python(directory)))
+
+    def test_missing_written_path_is_ignored(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with open(os.path.join(directory, 'backend-python'), 'w', encoding='utf-8') as handle:
+                handle.write('/nonexistent/python3\n')
+            self.assertEqual(ui.backend_python(directory), sys.executable)
+
+
+class EventTests(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(ui.parse_event('{"event": "code", "value": "1"}'),
+                         {'event': 'code', 'value': '1'})
+        self.assertIsNone(ui.parse_event('plain log line'))
+        self.assertIsNone(ui.parse_event('{"value": 1}'))
+        self.assertIsNone(ui.parse_event('{broken'))
+
+
+class SessionTests(unittest.TestCase):
+    def _session(self, body, **kwargs):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        script = os.path.join(temp.name, 'fake.py')
+        with open(script, 'w', encoding='utf-8') as handle:
+            handle.write(body)
+        return ui.Session(sys.executable, script, dict(ui.DEFAULTS), **kwargs)
+
+    def test_events_lines_and_code(self):
+        events, lines, exits = [], [], []
+        session = self._session(
+            FAKE, on_event=events.append, on_line=lines.append, on_exit=exits.append).start()
+        self.assertTrue(wait_for(lambda: events), 'code イベントが来ない')
+        self.assertEqual(events[0], {'event': 'code', 'value': '123456'})
+        self.assertTrue(session.send_code('123456\n'))
+        self.assertTrue(wait_for(lambda: exits))
+        self.assertEqual(lines[0], 'おはよう')
+        self.assertIn('code:123456', lines)
+        self.assertEqual(exits, [0])
+        self.assertEqual(events[-1]['event'], 'stop')
+        self.assertFalse(session.running())
+
+    def test_stop_sends_sigterm(self):
+        lines, exits = [], []
+        session = self._session(SLEEP, on_line=lines.append, on_exit=exits.append).start()
+        self.assertTrue(wait_for(lambda: 'started' in lines))
+        session.stop()
+        self.assertTrue(wait_for(lambda: exits), '停止できない')
+        self.assertLess(exits[0], 0, 'SIGTERM で終わる')
+        self.assertFalse(session.running())
+
+    def test_send_code_when_not_running(self):
+        session = self._session(FAKE)
+        self.assertFalse(session.send_code('123456'))
+
+
+if __name__ == '__main__':
+    unittest.main()

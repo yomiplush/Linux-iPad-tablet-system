@@ -1,6 +1,7 @@
 """foxpen.py の単体テスト。実機と USB がなくても全て通る。"""
 import contextlib
 import io
+import json
 import os
 import threading
 import time
@@ -262,6 +263,20 @@ class StatsTests(unittest.TestCase):
         self.assertIn('fps', stats.report())
         self.assertIn('p50', stats.summary())
         self.assertFalse(stats.due())
+
+
+class EventTests(unittest.TestCase):
+    def test_emits_json_when_asked(self):
+        err = io.StringIO()
+        with patch.dict(os.environ, {'FOXPEN_EVENTS': '1'}), contextlib.redirect_stderr(err):
+            f.event('code', value='123456')
+        self.assertEqual(json.loads(err.getvalue()), {'event': 'code', 'value': '123456'})
+
+    def test_silent_by_default(self):
+        err = io.StringIO()
+        with patch.dict(os.environ, {'FOXPEN_EVENTS': ''}), contextlib.redirect_stderr(err):
+            f.event('stop', reason='user')
+        self.assertEqual(err.getvalue(), '')
 
 
 class ReasonTests(unittest.TestCase):

@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# FoxPen USB の GUI をユーザー単位で入れる。sudo は使わない。
+#
+#   bash install.sh              GUI とアイコン、メニュー登録を入れる
+#   bash install.sh --uninstall  入れたものを消す
+#
+# 仮想ペンには python-evdev が要る。system の python に無ければ uv で
+# ~/.local/share/foxpen/venv に作る（probe だけなら無くても動く）。
+set -euo pipefail
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+apps=$data/applications
+icons=$data/icons/hicolor/scalable/apps
+app=$data/foxpen
+python=${FOXPEN_GUI_PYTHON:-/usr/bin/python3}
+
+case "${1:-}" in
+    --uninstall)
+        rm -rf "$app" "$apps/foxpen.desktop" "$icons/foxpen.svg"
+        echo "FoxPen USB を消しました（設定は ~/.config/foxpen に残っています）"
+        exit 0
+        ;;
+    -h|--help)
+        sed -n '2,10p' "$0"
+        exit 0
+        ;;
+    '') ;;
+    *)
+        echo "使い方: bash install.sh [--uninstall]" >&2
+        exit 2
+        ;;
+esac
+
+command -v "$python" >/dev/null || { echo "python3 が見つかりません" >&2; exit 1; }
+if ! "$python" -c 'import gi; gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")' 2>/dev/null; then
+    echo "GTK4 と libadwaita の Python バインディングが要ります: sudo pacman -S python-gobject gtk4 libadwaita" >&2
+    exit 1
+fi
+
+install -d "$app" "$apps" "$icons"
+install -m 644 "$here/foxpen.py" "$here/foxpen_ui.py" "$app/"
+install -m 755 "$here/foxpen_gui.py" "$app/"
+install -m 644 "$here/share/foxpen.svg" "$icons/foxpen.svg"
+
+backend=$python
+if ! "$python" -c 'import evdev' 2>/dev/null; then
+    if command -v uv >/dev/null; then
+        echo "python-evdev を $app/venv に入れます（数十秒かかります）"
+        uv venv --quiet "$app/venv"
+        uv pip install --quiet --python "$app/venv/bin/python" evdev
+        backend=$app/venv/bin/python
+    else
+        echo "python-evdev がありません。probe だけ動きます: sudo pacman -S python-evdev" >&2
+    fi
+fi
+printf '%s\n' "$backend" > "$app/backend-python"
+
+cat > "$apps/foxpen.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=FoxPen USB
+Name[ja]=FoxPen USB（iPad 液タブ）
+GenericName=Tablet display for iPad
+Comment=Mirror the screen to an iPad and draw with Apple Pencil
+Comment[ja]=iPad に画面を映し、Apple Pencil で Krita に描く
+Exec="$app/foxpen_gui.py"
+TryExec=$app/foxpen_gui.py
+Icon=foxpen
+Terminal=false
+Categories=Graphics;Utility;
+Keywords=ipad;tablet;pen;stylus;krita;drawing;
+StartupNotify=true
+StartupWMClass=dev.yomiplush.FoxPen
+DESKTOP
+chmod 644 "$apps/foxpen.desktop"
+
+if command -v desktop-file-validate >/dev/null; then
+    desktop-file-validate "$apps/foxpen.desktop"
+fi
+if command -v update-desktop-database >/dev/null; then
+    update-desktop-database "$apps" >/dev/null 2>&1 || true
+fi
+if command -v gtk-update-icon-cache >/dev/null; then
+    gtk-update-icon-cache -q -t "$data/icons/hicolor" >/dev/null 2>&1 || true
+fi
+
+echo
+echo "入りました: $app"
+echo "  メニュー（Super+Space）の「FoxPen USB」から起動できます"
+echo "  表示なしの検査: $python $app/foxpen_gui.py --self-test"
+echo "  バックエンド: $backend"

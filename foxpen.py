@@ -37,6 +37,13 @@ REASONS = {
 }
 
 
+def event(name, **fields):
+    """GUI 向けの 1 行 JSON。FOXPEN_EVENTS が立っているときだけ stderr に出る。"""
+    if os.environ.get('FOXPEN_EVENTS'):
+        print(json.dumps({'event': name, **fields}, ensure_ascii=False),
+              file=sys.stderr, flush=True)
+
+
 def niri_entries(data):
     """niri msg --json outputs の結果を共通の形にそろえる。
 
@@ -486,12 +493,20 @@ def run(argv=None):
         hello = proc.stdout.readline(64)
         if not hello.startswith(b'FOX1 ') or len(hello) != 12 or not hello[5:11].isdigit():
             raise SystemExit('FoxPen を iPad で起動してから再試行してください')
-        if input('iPad に表示された6桁の番号 > ').encode() != hello[5:11]:
+        event('code', value=hello[5:11].decode())
+        prompt = 'iPad に表示された6桁の番号 > ' if sys.stdout.isatty() else ''
+        try:
+            code = input(prompt)
+        except EOFError:
+            raise SystemExit('番号が入力されませんでした')
+        if code.encode() != hello[5:11]:
             raise SystemExit('番号が一致しません')
         os.set_blocking(proc.stdin.fileno(), False)
         link = Link(proc.stdout, ui, args.gamma).start()
         print(f'Streaming {chosen["name"]} {chosen["width"]}x{chosen["height"]}  Ctrl+C で停止'
               + ('（probe: 仮想ペンなし）' if args.probe else ''))
+        event('streaming', output=chosen['name'],
+              width=chosen['width'], height=chosen['height'])
         stream(proc, link, chosen['name'], args, stats)
         if link.reason is None:
             link.fail('user')
@@ -499,6 +514,7 @@ def run(argv=None):
         link.join(2)
         stop_stream(proc)
     reason = link.reason or 'user'
+    event('stop', reason=reason, message=REASONS.get(reason, reason))
     if args.stats:
         print(stats.summary())
     if reason != 'user':
