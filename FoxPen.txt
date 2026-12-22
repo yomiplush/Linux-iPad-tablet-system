@@ -24,6 +24,12 @@ final class Panel: UIView {
         super.init(frame: frame)
         backgroundColor = .black
         isMultipleTouchEnabled = true
+        // 描画中に画面が暗くならないようにする（画面に出ている間だけ）。
+        for name in [UIApplication.willResignActiveNotification,
+                     UIApplication.didEnterBackgroundNotification] {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(pause), name: name, object: nil)
+        }
         video.contentMode = .scaleAspectFit
         addSubview(video)
         status.textAlignment = .center
@@ -46,6 +52,13 @@ final class Panel: UIView {
         } catch { status.text = error.localizedDescription }
     }
     required init?(coder: NSCoder) { fatalError() }
+    deinit { NotificationCenter.default.removeObserver(self) }
+    /// アプリが前面でなくなったら必ずペンを離す。押下が残ると線が引きっぱなしになる。
+    @objc private func pause() { lift() }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        UIApplication.shared.isIdleTimerDisabled = window != nil
+    }
     override func layoutSubviews() {
         super.layoutSubviews()
         if video.frame != bounds { lift() }

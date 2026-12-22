@@ -1,0 +1,88 @@
+"""run() の結合テスト。疑似の hyprctl / grim / idevice_id / inetcat で一周させる。
+
+実機も USB も使わず、起動から停止までの経路（6桁の確認、期限付き送信、
+受信確認、停止理由、終了コード、パイプの後始末）を確認する。
+"""
+import builtins
+import contextlib
+import io
+import os
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import foxpen as f
+
+JPEG_HEX = 'ffd80102ffd9'
+
+# 疑似コマンドの本体。PATH の先頭に置いて本物の代わりに動かす。
+FAKE = {
+    # 対象機は niri。出力は 1920x1080、回転なし。
+    'niri': 'print(\'{"eDP-1": {"name": "eDP-1", "current_mode": 0, '
+            '"logical": {"x": 0, "y": 0, "width": 1920, "height": 1080, "scale": 1.0}, '
+            '"modes": [{"width": 1920, "height": 1080}]}}\')',
+    'idevice_id': 'print("fake-udid")',
+    'grim': f'import sys; sys.stdout.buffer.write(bytes.fromhex("{JPEG_HEX}"))',
+    'inetcat': '''
+import struct, sys
+out = sys.stdout.buffer
+out.write(b"FOX1 123456\\n")
+out.flush()
+for _ in range(3):
+    head = sys.stdin.buffer.read(4)
+    if len(head) < 4:
+        break
+    body = sys.stdin.buffer.read(struct.unpack("!I", head)[0])
+    if not body:
+        break
+    out.write(b"OK\\nP 0.5 0.5 1 1\\nP 0.5 0.5 0 0\\n")
+    out.flush()
+''',
+}
+
+
+def fake_path(directory):
+    for name, body in FAKE.items():
+        path = os.path.join(directory, name)
+        with open(path, 'w') as handle:
+            handle.write('#!/usr/bin/env python3\n' + body + '\n')
+        os.chmod(path, 0o755)
+    return directory + os.pathsep + os.environ['PATH']
+
+
+class RunTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.env = {'PATH': fake_path(self.temp.name)}
+
+    def test_probe_round_trip(self):
+        out, err = io.StringIO(), io.StringIO()
+        with patch.dict(os.environ, self.env), \
+                patch.object(builtins, 'input', return_value='123456'), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = f.run(['--probe', '--fps', '60'])
+        self.assertEqual(code, f.EXIT_LINK, 'inetcat が消えたら通信の停止として 2')
+        self.assertIn(f.REASONS['eof'], err.getvalue())
+        self.assertIn('Streaming eDP-1 1920x1080', out.getvalue())
+        self.assertEqual(out.getvalue().count('16384 16384 4095 1'), 3, '3 枚ぶんの入力を受けた')
+
+    def test_wrong_code(self):
+        with patch.dict(os.environ, self.env), \
+                patch.object(builtins, 'input', return_value='000000'), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                self.assertRaises(SystemExit) as caught:
+            f.run(['--probe'])
+        self.assertEqual(str(caught.exception), '番号が一致しません')
+
+    def test_check_rows(self):
+        out = io.StringIO()
+        with patch.dict(os.environ, self.env), contextlib.redirect_stdout(out):
+            f.run(['--check'])
+        self.assertIn('OK  コンポジタ（niri か Hyprland）', out.getvalue())
+        self.assertIn('OK  出力 eDP-1 1920x1080', out.getvalue())
+        self.assertIn('USB 接続の iOS 端末 1 台', out.getvalue())
+
+
+if __name__ == '__main__':
+    unittest.main()

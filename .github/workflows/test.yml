@@ -1,0 +1,19 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 単体テスト
+        run: python3 -B -m unittest -v
+      - name: run.sh の構文
+        run: bash -n run.sh && echo "run.sh は構文 OK"
+      - name: FoxPen.txt が FoxPen.swift と一致する
+        run: diff -u FoxPen.swiftpm/FoxPen.swift FoxPen.txt && echo "FoxPen.txt は同期済み"
