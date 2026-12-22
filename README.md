@@ -1,17 +1,43 @@
-# FoxPen USB 0.2 ｜ Omarchy と M2 iPad Pro の液タブ
+# FoxPen USB 0.3 ｜ Omarchy と M2 iPad Pro の液タブ
 
 詳細な通信仕様、検証項目と改良計画は [設計書.md](設計書.md)、版ごとの変更は [CHANGELOG.md](CHANGELOG.md) を参照。
 
-1台の横向き・回転なしの出力（niri、Hyprlandも可）をiPadにミラー表示する。対象機はThinkPad X13 Gen 1（Ryzen 5 PRO 4650U、Radeon Vega、1920×1080、拡大率1）で、Omarchy標準のniriを使う。外部モニターを外し、作業を保存し、通知や個人情報を閉じる。iPadOS 17以降、Apple Pencil 第2世代、データ通信対応USB-Cケーブルを想定。Linux側のロジックのみテスト済み（36件）。Swiftビルドと実機の組み合わせは未検証。
+1台の横向き・回転なしの出力（niri、Hyprlandも可）をiPadにミラー表示する。対象機はThinkPad X13 Gen 1（Ryzen 5 PRO 4650U、Radeon Vega、1920×1080、拡大率1）で、Omarchy標準のniriを使う。外部モニターを外し、作業を保存し、通知や個人情報を閉じる。iPadOS 17以降、Apple Pencil 第2世代、データ通信対応USB-Cケーブルを想定。PC側はメニューから起動する GUI もある（[GUI](#guiメニューから起動)）。Linux側のロジックのみテスト済み（52件）。Swiftビルドと実機の組み合わせは未検証。
 
-## 0.2 の変更
+## 0.3 の変更
 
-- 送信に期限を付けた。iPadが読み取らないまま固まらず、`write` として止まる
-- 停止理由を1行で表示し、終了コードで区別する（0 正常 / 1 環境 / 2 通信）
-- Ctrl+C、SIGTERM、切断のどの経路でもペンを離してから仮想デバイスを閉じる
-- `--check` で依存と環境を読み取り専用で検査できる
-- `--stats` で「取得」と「受信確認」の時間を分けて表示する（遅延の切り分け用）
-- iPad側は前面から外れた時点でペンを離し、画面に出ている間はスリープしない
+- メニューに登録する GUI を追加した（`foxpen_gui.py` + `install.sh`）。開始・停止、6 桁の入力、診断、probe の切り替えを 1 つの窓で行う
+- 仮想ペンの権限が無いときは、窓から pkexec で一時 ACL を用意できる
+- `foxpen.py` は `FOXPEN_EVENTS=1` のとき、番号・転送開始・停止理由を JSON 1 行で出す。GUI はこれだけを見る
+- 停止理由と終了コード、送信の期限、niri 対応は 0.2 のまま
+
+## GUI（メニューから起動）
+
+```bash
+git clone git@github.com:yomiplush/Linux-iPad-tablet-system.git ~/Projects/Linux-iPad-tablet-system
+cd ~/Projects/Linux-iPad-tablet-system
+bash install.sh
+```
+
+`install.sh` はホームの下だけを書き換え、sudo を使わない（消すときは `bash install.sh --uninstall`）。入るものは次の 4 つ。
+
+- `~/.local/share/foxpen/` に `foxpen.py`、`foxpen_gui.py`、`foxpen_ui.py`
+- 仮想ペン用の python-evdev を `uv` で `~/.local/share/foxpen/venv` に。system の Python に既にあればそれを使う
+- アイコン `~/.local/share/icons/hicolor/scalable/apps/foxpen.svg`
+- `~/.local/share/applications/foxpen.desktop`（メニューの「FoxPen USB」）
+
+メニューは Super+Space。窓の見かたは次のとおり。
+
+| 場所 | 内容 |
+|---|---|
+| 上 | 状態、出力名と解像度、直近の fps・取得・受信確認 |
+| 6 桁の行 | iPad に出た番号を入れて送信（Enter でも送れる） |
+| ログ | `foxpen.py` の出力と停止理由 |
+| 歯車 | fps、JPEG 品質、縮小率。次の開始から効く |
+| ⓘ | 環境の診断。iPad は要らない |
+| probe | 仮想ペンを作らず、筆圧の値だけを表示する |
+
+`/dev/uinput` に書けない環境では窓の上に案内が出る。「権限を準備」で pkexec の認証から一時 ACL を足せる。表示なしの検査は `python3 ~/.local/share/foxpen/foxpen_gui.py --self-test`。
 
 ## iPad
 1. AppleのSwift Playgroundsを用意。ファイルアプリでZIPを展開し、FoxPenフォルダ内の FoxPen.swiftpm をSwift Playgroundsで開く。iPadを横向きにし、実行ボタンで起動する。アプリを前面に置く。

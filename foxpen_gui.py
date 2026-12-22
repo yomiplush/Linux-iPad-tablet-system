@@ -33,7 +33,8 @@ CSS = b"""
 .dim { opacity: 0.6; }
 .code { font-family: monospace; font-size: 1.5em; letter-spacing: 0.25em; }
 .log { font-family: monospace; font-size: 0.92em; }
-.card { border-radius: 12px; background-color: alpha(currentColor, 0.04); }
+.log, .log text { background: transparent; }
+.card { border-radius: 12px; background-color: alpha(currentColor, 0.045); }
 """
 
 
@@ -56,6 +57,9 @@ class Window(Adw.ApplicationWindow):
         self._check_permissions()
         if demo:
             self._show_demo()
+        else:
+            self._append('iPad で FoxPen を起動し、USB-C で接続してから「開始」を押します。')
+            self._append('probe を入れると仮想ペンを作らず、筆圧の値だけを表示します。')
 
     # ---- 画面 ----
 
@@ -97,6 +101,8 @@ class Window(Adw.ApplicationWindow):
         probe.append(self.probe_switch)
 
         bar = Gtk.ActionBar()
+        bar.set_margin_top(6)
+        bar.set_margin_bottom(6)
         bar.pack_start(probe)
         bar.pack_end(self.start_button)
         bar.pack_end(self.stop_button)
@@ -115,12 +121,12 @@ class Window(Adw.ApplicationWindow):
         card.add_css_class('card')
         card.set_margin_top(2)
         for side in ('top', 'bottom', 'start', 'end'):
-            getattr(card, f'set_margin_{side}')(16)
+            getattr(card, f'set_margin_{side}')(18)
 
         line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         self.status_label = Gtk.Label(label='待機中', xalign=0)
         self.status_label.add_css_class('status')
-        self.detail_label = Gtk.Label(label='', xalign=1)
+        self.detail_label = Gtk.Label(label='iPad で FoxPen を起動 → 開始', xalign=1)
         self.detail_label.add_css_class('dim')
         self.detail_label.set_hexpand(True)
         self.detail_label.set_ellipsize(Pango.EllipsizeMode.END)
@@ -141,7 +147,7 @@ class Window(Adw.ApplicationWindow):
         card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
         card.add_css_class('card')
         for side in ('top', 'bottom', 'start', 'end'):
-            getattr(card, f'set_margin_{side}')(14)
+            getattr(card, f'set_margin_{side}')(18)
 
         self.code_label = Gtk.Label(label='·······')
         self.code_label.add_css_class('code')
@@ -180,13 +186,15 @@ class Window(Adw.ApplicationWindow):
         view.set_cursor_visible(False)
         view.set_monospace(True)
         view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
-        view.set_left_margin(14)
-        view.set_right_margin(14)
-        view.set_top_margin(10)
-        view.set_bottom_margin(10)
+        view.set_left_margin(16)
+        view.set_right_margin(16)
+        view.set_top_margin(12)
+        view.set_bottom_margin(12)
+        view.add_css_class('log')
         scroller = Gtk.ScrolledWindow()
         scroller.set_child(view)
         scroller.set_vexpand(True)
+        scroller.set_min_content_height(220)
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroller.add_css_class('card')
         self.log_view = view

@@ -7,11 +7,14 @@ import builtins
 import contextlib
 import io
 import os
+import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
 import foxpen as f
+import foxpen_ui as ui
 
 JPEG_HEX = 'ffd80102ffd9'
 
@@ -82,6 +85,42 @@ class RunTests(unittest.TestCase):
         self.assertIn('OK  コンポジタ（niri か Hyprland）', out.getvalue())
         self.assertIn('OK  出力 eDP-1 1920x1080', out.getvalue())
         self.assertIn('USB 接続の iOS 端末 1 台', out.getvalue())
+
+
+class SessionTests(unittest.TestCase):
+    """GUI が使う Session で、実物の foxpen.py を一周させる。"""
+
+    def test_gui_contract(self):
+        events, lines, exits = [], [], []
+        with tempfile.TemporaryDirectory() as directory:
+            env = {'PATH': fake_path(directory)}
+
+            def finished():
+                return bool(exits)
+
+            session = ui.Session(
+                sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'foxpen.py'),
+                dict(ui.DEFAULTS, probe=True, fps=60),
+                on_line=lines.append, on_event=events.append, on_exit=exits.append,
+                extra_env=env).start()
+            deadline = time.monotonic() + 15
+            while not any(e.get('event') == 'code' for e in events) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            codes = [e for e in events if e.get('event') == 'code']
+            self.assertTrue(codes, f'番号のイベントが来ない: {events} {lines}')
+            self.assertEqual(codes[0]['value'], '123456')
+            self.assertTrue(session.send_code(codes[0]['value']))
+
+            while not finished() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            session.close()
+
+        self.assertTrue(finished(), f'終わらない: {lines}')
+        kinds = [e.get('event') for e in events]
+        self.assertIn('streaming', kinds, f'転送が始まらない: {lines}')
+        self.assertEqual(kinds[-1], 'stop')
+        self.assertEqual(events[-1]['reason'], 'eof')
+        self.assertTrue(any(line.startswith('16384 16384') for line in lines), lines)
 
 
 if __name__ == '__main__':

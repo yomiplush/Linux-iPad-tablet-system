@@ -1,5 +1,23 @@
 # 変更履歴
 
+## 0.3 — 2026-12-22
+
+メニューから起動する GUI を追加した。通信仕様 FOX1 は 0.2 と同じ。
+
+### GUI（foxpen_gui.py / foxpen_ui.py / install.sh）
+- `install.sh` でユーザーのホーム以下に入り、メニュー（Super+Space）の「FoxPen USB」に出る。sudo は使わない
+- 窓から開始・停止、6 桁の入力、環境の診断、probe の切り替えができる
+- `--stats` の fps・取得・受信確認を窓に出す
+- `/dev/uinput` に書けないときは pkexec の認証で一時 ACL を用意できる
+- 仮想ペン用の python-evdev は `uv` で venv に入れる（system に既にあればそれを使う）
+
+### PC（foxpen.py）
+- `FOXPEN_EVENTS=1` で番号・転送開始・停止理由を JSON 1 行で stderr へ出す。tty でないときはプロンプトを出さない
+- 単体テストを 52 件に増やし、GUI が使う Session で foxpen.py を一周させる結合テストを追加
+
+### iPad
+- 表示版を 0.3 に更新（中身は 0.2 と同じ）
+
 ## 0.2 — 2026-12-22
 
 停止処理と診断を追加した。通信仕様 FOX1 は 0.1 と同じで、iPad 側の更新は任意（同時に更新するのが望ましい）。
