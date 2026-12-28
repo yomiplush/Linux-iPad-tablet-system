@@ -45,7 +45,7 @@ struct ContentView: View {
                             .foregroundColor(.white)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 24)
-                        Text("Swift Playgrounds の ▶ で全画面実行")
+                        Text("USB-C で PC と接続")
                             .font(.system(size: 13))
                             .foregroundColor(.white.opacity(0.4))
                     }
@@ -306,7 +306,7 @@ final class FoxPenLink: ObservableObject {
             switch state {
             case .ready:
                 let code = Int.random(in: 100000...999999)
-                self.authCode = code
+                self.authCode = String(code)
                 self.awaitingAuth = true
                 self.status = "PC から接続されました"
                 self.send("FOX2 \(code)\n")
