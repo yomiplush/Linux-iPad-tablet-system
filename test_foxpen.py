@@ -5,6 +5,8 @@ import json
 import os
 import threading
 import time
+import sys
+import types
 import unittest
 from unittest.mock import call, patch
 
@@ -449,6 +451,18 @@ class ReasonTests(unittest.TestCase):
     def test_every_reason_has_text(self):
         used = {'user', 'eof', 'packet', 'ack', 'write', 'capture', 'peer'}
         self.assertEqual(set(f.REASONS), used)
+
+
+class CheckTests(unittest.TestCase):
+    def test_evdev_installed_row(self):
+        """--check は evdev がある環境でも引数不足で落ちない。"""
+        output = io.StringIO()
+        with patch.dict(sys.modules, {'evdev': types.ModuleType('evdev')}), \
+                patch.object(f.shutil, 'which', return_value=None), \
+                patch.object(f, 'monitor', side_effect=SystemExit('画面なし')), \
+                contextlib.redirect_stdout(output):
+            f.check()
+        self.assertIn('OK  python-evdev', output.getvalue())
 
 
 if __name__ == '__main__':

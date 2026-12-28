@@ -504,7 +504,7 @@ def check(args=None):
     rows = []
     notes = []
 
-    def add(ok, label, hint):
+    def add(ok, label, hint=''):
         rows.append((ok, label, hint))
 
     add(sys.version_info >= (3, 9), f'Python {sys.version.split()[0]}', '3.9 以上が必要')
