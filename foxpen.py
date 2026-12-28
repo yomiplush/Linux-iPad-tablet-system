@@ -340,7 +340,7 @@ def capture_probe(output, timeout=3.0):
     """grim が実際に 1 枚取れるかを試す。取れないときは理由を返す。"""
     try:
         data = sp.check_output(
-            ['grim', '-o', output, '-s', '1', '-t', 'jpeg', '-q', '80', '-'],
+            ['grim', '-c', '-o', output, '-s', '1', '-t', 'jpeg', '-q', '80', '-'],
             timeout=timeout)
     except sp.TimeoutExpired:
         return False, f'{timeout:g} 秒で返りません（画面スリープか screencopy を確認）'
@@ -568,7 +568,7 @@ def stream(channel, link, output, args, stats):
             started = time.monotonic()
             try:
                 data = sp.check_output(
-                    ['grim', '-o', output, '-s', f'{args.scale:g}', '-t', 'jpeg',
+                    ['grim', '-c', '-o', output, '-s', f'{args.scale:g}', '-t', 'jpeg',
                      '-q', str(args.quality), '-'],
                     timeout=args.capture_timeout)
                 payload = frame(data)

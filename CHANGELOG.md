@@ -7,6 +7,8 @@
 - **Wi-Fi (LAN)、拡張（2 台目の出力）、回転を削除。** PC の GUI から「経路」
   「画面」「回転」のカードを外し、`--transport` / `--host` / `--mode` /
   `--rotation` も廃止した。待受ポートの自動探索（49321〜49330）は残す
+- **PC のマウスカーソルをミラー画像に含める**（`grim -c`）。iPad のミラー上でも
+  カーソルが見える。診断の grim 実測も同じ条件で行う
 - **iPadOS 27 の Swift Playgrounds では App Preview を使わない。**
   App Preview は「Preview paused」や真っ黒のまま止まることがある
   （Swift Playgrounds 側の不具合）。**▶ を押して全画面実行する**手順を
@@ -18,7 +20,7 @@
   再び前面に戻ったときは 49321〜49330 を張り直す
 - 0.5.1 の UIKit 直置きは App Preview の `AppPreviewHost` アサーションで
   落ちていたため、SwiftUI の App 構成を維持した
-- iPad は 0.6.0（build 10）、PC も 0.6.0。テストは 59 件
+- iPad は 0.6.0（build 10）、PC も 0.6.0。テストは 61 件
 - 0.5 の Wi-Fi・拡張・回転の履歴は下に残すが、0.6 では使えない
 
 ## 0.5.5 — 2026-12-22

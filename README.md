@@ -2,7 +2,7 @@
 
 詳細な通信仕様、検証項目と改良計画は [設計書.md](設計書.md)、版ごとの変更は [CHANGELOG.md](CHANGELOG.md) を参照。
 
-PC の 1 画面を USB-C 経由で iPad にミラー表示し、Apple Pencil の座標と筆圧を PC の仮想ペンとして返す。Wi-Fi（LAN）、拡張（2 台目の出力）、回転は 0.5 で試作し、0.6 で削除した。いまは USB のミラー専用。対象機はThinkPad X13 Gen 1（Ryzen 5 PRO 4650U、Radeon Vega、1920×1080、拡大率1）で、Omarchy標準のniriを使う。外部モニターを外し、作業を保存し、通知や個人情報を閉じる。iPadOS 17以降、Apple Pencil 第2世代、データ通信対応USB-Cケーブルを想定。PC側はメニューから起動する GUI もある（[GUI](#guiメニューから起動)）。Linux側のロジックのみテスト済み（59件）。Swiftビルドと実機の組み合わせは未検証。
+PC の 1 画面を USB-C 経由で iPad にミラー表示し、Apple Pencil の座標と筆圧を PC の仮想ペンとして返す。PC のマウスカーソルもミラー画像に含む。Wi-Fi（LAN）、拡張（2 台目の出力）、回転は 0.5 で試作し、0.6 で削除した。いまは USB のミラー専用。対象機はThinkPad X13 Gen 1（Ryzen 5 PRO 4650U、Radeon Vega、1920×1080、拡大率1）で、Omarchy標準のniriを使う。外部モニターを外し、作業を保存し、通知や個人情報を閉じる。iPadOS 17以降、Apple Pencil 第2世代、データ通信対応USB-Cケーブルを想定。PC側はメニューから起動する GUI もある（[GUI](#guiメニューから起動)）。Linux側のロジックのみテスト済み（61件）。Swiftビルドと実機の組み合わせは未検証。
 
 ## 最初に: iPadOS 27 の Swift Playgrounds で黒いとき
 
@@ -13,12 +13,13 @@ FoxPen は **App Preview では使わない**。**再生ボタン（▶）を押
 ## 0.6 の変更
 
 - **USB のミラー専用**にした。Wi-Fi (LAN)、拡張（2 台目の出力）、回転を削除。GUI の「経路」「画面」「回転」も消えた
+- **PC のマウスカーソルをミラー画像に含める**（`grim -c`）。iPad のミラー上でもカーソルが見える
 - PC の `--transport`、`--host`、`--mode`、`--rotation` も削除。`--output` で 1 台を選ぶミラーだけになった
 - **iPad の画面スリープを抑止**するように戻した。SwiftUI 化で抜けていたため、放置すると画面が消え、待受も止まって繋がらなくなっていた
 - iPad は待受を画面表示後に開始し、前面から外れたら接続も待受も片付ける
 - **iPadOS 27 の App Preview は使わず、▶の全画面実行**を使う手順を README・GUI・サイト・アプリ画面に明記
 - バージョンを 0.6.0 に更新（iPad: 0.6.0 / build 10）
-- テストは 59 件
+- テストは 61 件
 
 ## 使い方のページ
 
@@ -130,6 +131,6 @@ bash run.sh
 
 ## 実装範囲
 
-grimでJPEGを毎回取得し、inetcat / usbmuxd 経由でiPadのループバック待受に送信。4バイトのビッグエンディアン長とJPEG本体を送る。受信確認後に次のフレームを送り、古い映像の蓄積を抑える。24fpsは上限目標。実際の遅延は未計測。ペンは逆方向に P x y pressure contact を改行区切りで送り、python-evdevでuinputに出力。指は無視。0.6 では Wi-Fi、拡張（2 台目の出力）、回転を削除した。傾き、ホバー、ピンチ操作、自動再接続は未実装。
+grimでJPEGを毎回取得し、inetcat / usbmuxd 経由でiPadのループバック待受に送信。4バイトのビッグエンディアン長とJPEG本体を送る。PC のマウスカーソルは `grim -c` で画像に含める。受信確認後に次のフレームを送り、古い映像の蓄積を抑える。24fpsは上限目標。実際の遅延は未計測。ペンは逆方向に P x y pressure contact を改行区切りで送り、python-evdevでuinputに出力。指は無視。0.6 では Wi-Fi、拡張（2 台目の出力）、回転を削除した。傾き、ホバー、ピンチ操作、自動再接続は未実装。
 
 参照先 [libusbmuxd](https://github.com/libimobiledevice/libusbmuxd) / [grim](https://man.archlinux.org/man/grim.1.en) / [python-evdev](https://python-evdev.readthedocs.io/) / [Swift Playgrounds](https://developer.apple.com/swift-playgrounds/)

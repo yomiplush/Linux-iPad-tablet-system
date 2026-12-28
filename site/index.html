@@ -118,7 +118,7 @@
     <img src="icon.svg" alt="">
     <h1>FoxPen USB</h1>
   </header>
-  <p class="tag">PC の画面を iPad に映し、Apple Pencil の筆圧で描く。USB-C 1 本でミラーする試作（0.6）。Wi-Fi、拡張、回転は削除しました。</p>
+  <p class="tag">PC の画面とマウスカーソルを iPad に映し、Apple Pencil の筆圧で描く。USB-C 1 本でミラーする試作（0.6）。Wi-Fi、拡張、回転は削除しました。</p>
 
   <div class="warn">
     <b>iPadOS 27 の Swift Playgrounds で黒いとき</b><br>
@@ -209,6 +209,7 @@
   <h2>できること・できないこと</h2>
   <ul>
     <li>PC の 1 画面を複製（ミラー）。出力が 2 台あるときは <code>--output</code> で iPad に送る 1 台を選びます。</li>
+    <li>PC のマウスカーソルもミラー画像に写ります。</li>
     <li>Wi-Fi、拡張（2 台目の出力）、回転は 0.6 で削除しました。</li>
     <li>実行中は iPad がスリープしません。前面から外れたら待受を片付け、戻ったら張り直します。</li>
     <li>24fps を上限に、受信確認のたびに 1 枚送る（古い映像は溜めない）。</li>
@@ -220,7 +221,7 @@
 
   <h2>更新</h2>
   <ul>
-    <li><b>0.6</b> — USB ミラー専用に。Wi-Fi・拡張・回転を削除。iPad のスリープ抑止を復活し、iPadOS 27 では App Preview ではなく ▶ の全画面実行を使うようにした。</li>
+    <li><b>0.6</b> — USB ミラー専用に。Wi-Fi・拡張・回転を削除し、PC のマウスカーソルを画像に含めた。iPad のスリープ抑止を復活し、iPadOS 27 では App Preview ではなく ▶ の全画面実行を使うようにした。</li>
     <li><b>0.5</b> — ミラー／拡張の切り替え、回転の自動追従と固定。</li>
     <li><b>0.4</b> — Wi-Fi (LAN) の経路。GUI のトグルで USB と切り替え、iPad 側は左上の Wi-Fi で待受を開ける。</li>
     <li><b>0.3</b> — メニューから起動する GUI。6 桁の入力、診断、probe、権限の準備を窓で行う。</li>

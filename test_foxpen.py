@@ -142,6 +142,20 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(link.reason, 'ack')
         self.assertEqual(self.stats.frames, 1)
 
+    def test_grim_includes_cursor(self):
+        """ミラー画像に PC のマウスカーソルを含める。"""
+        link = f.Link(io.BytesIO(b''), None, 1)
+        self.args.ack_timeout = 0.05
+        with patch.object(f.sp, 'check_output', return_value=JPEG) as capture:
+            f.stream(self.channel, link, 'DP-1', self.args, self.stats)
+        self.assertIn('-c', capture.call_args[0][0])
+
+    def test_capture_probe_includes_cursor(self):
+        with patch.object(f.sp, 'check_output', return_value=JPEG) as capture:
+            ok, _ = f.capture_probe('DP-1')
+        self.assertTrue(ok)
+        self.assertIn('-c', capture.call_args[0][0])
+
     def test_peer_exit(self):
         self.channel._alive = False
         link = f.Link(io.BytesIO(b''), None, 1)
