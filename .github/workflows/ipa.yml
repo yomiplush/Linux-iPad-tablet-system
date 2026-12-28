@@ -119,7 +119,8 @@ jobs:
           mkdir -p Payload dist
           cp -R "$app" Payload/
           zip -qr "dist/$ipa" Payload
-          shasum -a 256 "dist/$ipa" | tee "dist/$ipa.sha256"
+          (cd dist && shasum -a 256 "$ipa") > "dist/$ipa.sha256"
+          cat "dist/$ipa.sha256"
           echo "ipa=$ipa" >> "$GITHUB_OUTPUT"
           ls -lh "dist/$ipa"
 

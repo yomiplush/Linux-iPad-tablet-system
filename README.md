@@ -2,13 +2,27 @@
 
 詳細な通信仕様、検証項目と改良計画は [設計書.md](設計書.md)、版ごとの変更は [CHANGELOG.md](CHANGELOG.md) を参照。
 
-PC の 1 画面を USB-C 経由で iPad にミラー表示し、Apple Pencil の座標と筆圧を PC の仮想ペンとして返す。PC のマウスカーソルもミラー画像に含む。Wi-Fi（LAN）、拡張（2 台目の出力）、回転は 0.5 で試作し、0.6 で削除した。いまは USB のミラー専用。対象機はThinkPad X13 Gen 1（Ryzen 5 PRO 4650U、Radeon Vega、1920×1080、拡大率1）で、Omarchy標準のniriを使う。外部モニターを外し、作業を保存し、通知や個人情報を閉じる。iPadOS 17以降、Apple Pencil 第2世代、データ通信対応USB-Cケーブルを想定。PC側はメニューから起動する GUI もある（[GUI](#guiメニューから起動)）。Linux側のロジックのみテスト済み（67件）。Swiftビルドと実機の組み合わせは未検証。
+PC の 1 画面を USB-C 経由で iPad にミラー表示し、Apple Pencil の座標と筆圧を PC の仮想ペンとして返す。PC のマウスカーソルもミラー画像に含む。Wi-Fi（LAN）、拡張（2 台目の出力）、回転は 0.5 で試作し、0.6 で削除した。いまは USB のミラー専用。対象機はThinkPad X13 Gen 1（Ryzen 5 PRO 4650U、Radeon Vega、1920×1080、拡大率1）で、Omarchy標準のniriを使う。外部モニターを外し、作業を保存し、通知や個人情報を閉じる。iPadOS 17以降、Apple Pencil 第2世代、データ通信対応USB-Cケーブルを想定。PC側はメニューから起動する GUI もある（[GUI](#guiメニューから起動)）。Linux側のロジックはテスト済み（67件）。Xcodeのビルドは成功した（0.7.0 build 12）。iPad実機での起動と動作は未検証。
 
 ## 最初に: iPadOS 27 の Swift Playgrounds で黒いとき
 
 Swift Playgrounds の右側に出る **App Preview** は、iPadOS 27 では「Preview paused」や真っ黒のまま止まることがある（Swift Playgrounds 側の不具合。例: [Swift Playground on iPadOS 27](https://developer.apple.com/forums/thread/848116)）。
 
 FoxPen は **App Preview では使わない**。**再生ボタン（▶）を押して全画面実行**すること。全画面なら動く。右側が黒くても FoxPen の映像待ちではない。全画面で「FoxPen 0.7.0 / USB 待機中」が出れば正常。PC から接続されると「接続」ボタンが出るので、1回タップする。
+
+**0.7.0 build 11 は認証コードの型エラーでコンパイルできなかった。**「FoxPen Crashed / Build failed」が出る場合は build 12 を入れ直す。Swift Playgrounds のウィンドウを全部閉じて iPad を再起動し、FoxPen のプロジェクトを1つだけ開いて ▶ を押す。黒画面が続く場合も同じで、直らなければサイドロード用 IPA を使う。
+
+## サイドロード用の IPA
+
+Swift Playgrounds を経由せずに起動したい場合は、GitHub Releases の符号なし IPA を使う。Swift Playgrounds 4.7 のビルド失敗や黒画面を避けられる。
+
+- [FoxPen 0.7.0（build 12）の符号なし IPA](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/tag/v0.7.0)
+- AltStore / SideStore / Sideloadly などで、Apple ID で署名してインストールする。IPA は署名されていないので、そのままでは入らない。無料の Apple ID 署名は一定期間で切れる
+- PC 側は `git pull` して `bash install.sh` を実行する
+- iPad で FoxPen を開き、PC から接続されたら「接続」を1回タップする
+- IPA を作り直すときは GitHub の Actions →「iOS unsigned IPA」→ Run workflow。`publish_release` を有効にすると Release の IPA と sha256 が更新される。macOS ランナーは無料枠を消費する
+
+実機での映像と筆圧の確認はまだ。
 
 ## 0.7 の変更
 
@@ -17,6 +31,8 @@ FoxPen は **App Preview では使わない**。**再生ボタン（▶）を押
 - **旧 iPad アプリ 0.6.0 も使える**。旧アプリは従来どおり `FOX1` を返し、PC の6桁欄に iPad の番号を入力する（互換）
 - **iPad アプリ 0.7.0 は、前の PC 接続が残っていても新しい接続で置き換える**。PC を再起動したときに待受が塞がったままになるのを防ぐ
 - PC も 0.7.0。0.6 の USB ミラー専用、マウスカーソル込み、全待受の自動選択、自動再接続、USB 接続での GUI 自動起動はそのまま
+- **build 12 で認証コードの型エラーを修正**。build 11 はコンパイルできず、Swift Playgrounds で「Build failed」になっていた
+- **GitHub Actions の macOS ランナーで符号なし IPA をビルドし、GitHub Release に添付するようにした**。XcodeGen の定義と iPad 用アイコンも追加
 - テストは 67 件。iPad は 0.7.0（build 12）
 
 ## 自動検出・自動再接続
@@ -63,8 +79,8 @@ bash install.sh
 `/dev/uinput` に書けない環境では窓の上に案内が出る。「権限を準備」で pkexec の認証から一時 ACL を足せる。表示なしの検査は `python3 ~/.local/share/foxpen/foxpen_gui.py --self-test`。
 
 ## iPad
-1. Apple の Swift Playgrounds を用意。ファイルアプリで ZIP を展開し、FoxPen フォルダ内の FoxPen.swiftpm を Swift Playgrounds で開く。iPad を横向きにする。
-2. **右側の App Preview ではなく、再生ボタン（▶）を押して全画面実行する。** App Preview は iPadOS 27 では黒いままや「Preview paused」で止まることがある。FoxPen 0.7.0 の全画面に「USB 待機中」と出れば待受は生きている。
+1. Apple の Swift Playgrounds を用意。ファイルアプリで ZIP を展開し、FoxPen フォルダ内の FoxPen.swiftpm を Swift Playgrounds で開く（build 12 を使う）。iPad を横向きにする。
+2. **右側の App Preview ではなく、再生ボタン（▶）を押して全画面実行する。** App Preview は iPadOS 27 では黒いままや「Preview paused」で止まることがある。FoxPen 0.7.0 の全画面に「USB 待機中」と出れば待受は生きている。「Build failed」や黒画面が続くときは build 12 を入れ直し、Swift Playgrounds を完全終了して iPad を再起動する。直らなければ上の IPA を使う。
 3. PC から接続されると「**PC から接続されました**」と「**接続**」ボタンが出る。**1回タップ**すると転送が始まる。App Preview はタップできないので選ばれない。
 4. プロジェクト形式やアイコン指定で開けない場合は「新規 App」を作成し、自動生成された Swift ファイルの中身を全て消す。下記 FoxPen.txt の全文を1ファイルに貼り付けて、同じく ▶ で全画面実行する。@main は1つだけ残す。
 5. 「USB 待機中」が表示されたら PC と USB-C で直接接続。ロック解除し、自分の PC だけを信頼する。Wi-Fi やテザリング設定は不要。つなぐと PC の GUI が自動で立ち上がり、iPad で「接続」をタップすると転送が始まる。
@@ -132,7 +148,8 @@ bash run.sh
 | `peer` | inetcat が終了した。USBかusbmuxdを疑う |
 
 ## 切り分け
-- iPad の右側が真っ黒、「Preview paused」のときは App Preview を見ている。**▶ を押して全画面実行**する。全画面でも黒い場合は、表示された版（0.7.0 か）を確認して iPad を再起動し、もう一度 ▶ を押す。
+- 「FoxPen Crashed / Build failed」と出るときは、0.7.0 build 11 の認証コード型エラーだった。build 12 を使い、Swift Playgrounds のウィンドウを全部閉じて iPad を再起動し、FoxPen のプロジェクトを1つだけ開いて ▶ を押す。直らなければサイドロード用 IPA にする。
+- iPad の右側が真っ黒、「Preview paused」のときは App Preview を見ている。**▶ を押して全画面実行**する。全画面でも黒い場合は、build 12 の zip を入れ直して iPad を再起動し、もう一度 ▶ を押す。それでも駄目ならサイドロード用 IPA にする。
 - 「PC から接続されました」や「接続」ボタンが出ない場合は、iPad で **▶ 全画面実行**しているか確認。PC は待っているので、画面が出たら1回タップする。
 - 旧 iPad アプリ 0.6.0 のままなら「接続」ボタンは出ない。PC の6桁欄に、iPad に出た番号を入力する。0.7.0 に更新するとタップ認証になる。
 - idevice_id に出ない場合はケーブル、ロック解除、usbmuxdの状態を確認。複数台のiOS端末接続は避ける。

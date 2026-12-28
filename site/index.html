@@ -126,6 +126,13 @@
     FoxPen は App Preview を使わず、<b>▶ を押して全画面実行</b>してください。全画面なら動きます。
   </div>
 
+  <div class="warn">
+    <b>「FoxPen Crashed / Build failed」のとき</b><br>
+    0.7.0 build 11 は認証コードの型エラーでコンパイルできませんでした。build 12 に入れ直してください。
+    Swift Playgrounds のウィンドウを全部閉じて iPad を再起動し、FoxPen のプロジェクトを1つだけ開いて <b>▶</b> を押します。
+    直らない場合は、下のサイドロード用 IPA を使ってください。
+  </div>
+
   <img class="shot" src="gui.png?v=0.7.0" alt="FoxPen USB のウィンドウ。状態、ログ、開始と停止が見える。iPad で「接続」を待つ状態では 6 桁の入力欄は出ない。">
 
   <h2>これは何</h2>
@@ -151,8 +158,10 @@
   <p class="note">Krita はタブレットテスターで <code>FoxPen USB Tablet</code> を選び、筆圧で太さの変わるブラシを使ってください。初回は画面の中央と四隅で位置を確かめます。</p>
 
   <h2>ダウンロード</h2>
-  <p><a class="download" href="foxpen.zip?v=0.7.0.12" download>FoxPen 0.7.0 をダウンロード</a></p>
+  <p><a class="download" href="foxpen.zip?v=0.7.0.12" download>FoxPen 0.7.0（build 12）をダウンロード</a></p>
   <p class="note"><code>FoxPen.swiftpm</code>（Swift Playgrounds のアプリ）と <code>FoxPen.txt</code>（1 ファイル版）の入った zip です。PC 側は<code>git clone</code> して <code>bash install.sh</code> で入ります（sudo は使いません）。iPad の USB 接続で GUI を自動起動する <code>foxpen-watch.service</code> も有効になります。</p>
+  <p><a class="download" href="https://github.com/yomiplush/Linux-iPad-tablet-system/releases/tag/v0.7.0">サイドロード用 IPA（GitHub Release）</a></p>
+  <p class="note">Swift Playgrounds を使わずに起動するための<b>符号なし IPA</b> です。AltStore / SideStore / Sideloadly などで Apple ID 署名してインストールします。署名されていないため、そのままではインストールできません。</p>
 
   <h3>iPad への入れ方</h3>
   <ol>
@@ -169,8 +178,12 @@
   <table>
     <tr><th>症状</th><th>見るところ</th></tr>
     <tr>
+      <td>「FoxPen Crashed / Build failed」と出る</td>
+      <td>0.7.0 build 11 のコンパイルエラーです。build 12 に更新し、Swift Playgrounds のウィンドウを全部閉じて iPad を再起動、FoxPen のプロジェクトを1つだけ開いて <b>▶</b> を押します。直らない場合は GitHub Release の IPA を使ってください。</td>
+    </tr>
+    <tr>
       <td>iPad の右側が真っ黒、または「Preview paused」</td>
-      <td>App Preview を見ています。iPadOS 27 の Swift Playgrounds 側の不具合なので、<b>▶ を押して全画面実行</b>してください。全画面でも黒い場合は、版が 0.7.0 か確認して iPad を再起動します。</td>
+      <td>App Preview を見ています。iPadOS 27 の Swift Playgrounds 側の不具合なので、<b>▶ を押して全画面実行</b>してください。全画面でも黒い場合は、build 12 の zip を入れ直して iPad を再起動します。それでも駄目なら GitHub Release の IPA を使ってください。</td>
     </tr>
     <tr>
       <td>49321 番が塞がっています</td>
@@ -229,7 +242,7 @@
 
   <h2>更新</h2>
   <ul>
-    <li><b>0.7</b> — iPad の「接続」を 1 回タップするシングルアクション認証にした。PC はタップされた待受だけを選び、PC の画面の 6 桁入力欄は不要になった。旧 0.6.0 アプリは 6 桁入力の互換を残す。</li>
+    <li><b>0.7</b> — iPad の「接続」を 1 回タップするシングルアクション認証にした。PC はタップされた待受だけを選び、PC の画面の 6 桁入力欄は不要になった。旧 0.6.0 アプリは 6 桁入力の互換を残す。build 12 で認証コードの型エラーを直し、GitHub Actions で符号なし IPA をビルドして Release に添付するようにした。</li>
     <li><b>0.6</b> — USB ミラー専用に。Wi-Fi・拡張・回転を削除し、PC のマウスカーソルを画像に含めた。iPad のスリープ抑止を復活し、iPadOS 27 では App Preview ではなく ▶ の全画面実行を使うようにした。PC は全待受から iPad 画面の番号で選び、USB 接続で GUI が自動起動、切断後は自動再接続する。</li>
     <li><b>0.5</b> — ミラー／拡張の切り替え、回転の自動追従と固定。</li>
     <li><b>0.4</b> — Wi-Fi (LAN) の経路。GUI のトグルで USB と切り替え、iPad 側は左上の Wi-Fi で待受を開ける。</li>

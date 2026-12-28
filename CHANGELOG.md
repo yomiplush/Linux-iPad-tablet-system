@@ -17,9 +17,12 @@
   自動再接続、USB 接続での GUI 自動起動、`foxpen-watch.service` は維持
 - テストは 67 件。タップ認証で見えている待受が選ばれること、新アプリは
   6桁入力で通らないこと、旧アプリの6桁入力互換をテストする
+- GitHub Actions の macOS ランナーで符号なし IPA をビルドし、Release へ
+  添付するようにした。`.github/workflows/ipa.yml`、`project.yml`、iPad 用の
+  アイコンを追加
 - タップ認証は iPad アプリの更新が必要。0.6.0 のままで6桁入力の互換は残す
 - build 11 は `authCode` に数値を代入してしまいコンパイルできなかったため、
-  String に変換して build 12 で差し替えた。iPadOS 27 の Swift Playgrounds で
+  String に変換して build 12 で差し替えた。Swift Playgrounds で
   「Build failed」になる場合はこの版を入れ直す
 
 ## 0.6.0 — 2026-12-28
