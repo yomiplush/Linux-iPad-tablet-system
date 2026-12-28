@@ -3,3 +3,8 @@ __pycache__/
 .DS_Store
 # site
 site/foxpen.zip
+# iOS の符号なし IPA を作る CI の中間ファイル
+build/
+Payload/
+dist/
+FoxPen.xcodeproj/

@@ -1,0 +1,51 @@
+# XcodeGen spec — GitHub Actions の macOS ランナーで Xcode プロジェクトを作る。
+# Swift Playgrounds の .swiftpm はそのままでは CLI ビルドしにくいので、
+# 同じ Swift ソース（FoxPen.swift）を通常の iOS アプリとしてビルドする。
+name: FoxPen
+
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    # 符号なしでビルドし、署名はサイドロードツールに任せる。
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGN_IDENTITY: ""
+    MARKETING_VERSION: "0.7.0"
+    CURRENT_PROJECT_VERSION: "11"
+
+targets:
+  FoxPen:
+    type: application
+    platform: iOS
+    sources:
+      - path: FoxPen.swiftpm/FoxPen.swift
+      - path: Resources
+    settings:
+      base:
+        PRODUCT_NAME: FoxPen
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yomiplush.foxpen
+        GENERATE_INFOPLIST_FILE: "YES"
+        TARGETED_DEVICE_FAMILY: "2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_KEY_CFBundleDisplayName: FoxPen
+        INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
+        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: "YES"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+
+schemes:
+  FoxPen:
+    build:
+      targets:
+        FoxPen: all
+    run:
+      config: Debug
+    archive:
+      config: Release
