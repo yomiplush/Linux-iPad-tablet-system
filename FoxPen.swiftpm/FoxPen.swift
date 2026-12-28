@@ -3,7 +3,7 @@ import Network
 import UIKit
 import Darwin
 
-// FoxPen 0.6.0 — USB ミラー専用。
+// FoxPen 0.7.0 — USB ミラー専用。
 // Wi-Fi と拡張（2 台目の出力）は 0.5 で試作し、0.6 で削除した。
 // 画面は SwiftUI で描き、ペン入力だけを透明な UIView で拾う。
 // 0.5.1 の UIKit 直置きは Swift Playgrounds の App Preview で
@@ -35,9 +35,9 @@ struct ContentView: View {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFit()
-                } else {
+                } else if !link.awaitingAuth {
                     VStack(spacing: 14) {
-                        Text("FoxPen 0.6.0")
+                        Text("FoxPen 0.7.0")
                             .font(.system(size: 19, weight: .semibold, design: .monospaced))
                             .foregroundColor(.white.opacity(0.55))
                         Text(link.status)
@@ -51,6 +51,30 @@ struct ContentView: View {
                     }
                 }
                 PenLayer(link: link)
+                if link.awaitingAuth {
+                    VStack(spacing: 18) {
+                        Spacer()
+                        Text("PC から接続されました")
+                            .font(.system(size: 22, weight: .medium))
+                            .foregroundColor(.white.opacity(0.75))
+                        Button {
+                            link.confirmAuth()
+                        } label: {
+                            Text("接続")
+                                .font(.system(size: 34, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(width: 240, height: 88)
+                                .background(Color.accentColor)
+                                .cornerRadius(22)
+                        }
+                        .buttonStyle(.plain)
+                        Text("1回タップで許可")
+                            .font(.system(size: 15))
+                            .foregroundColor(.white.opacity(0.55))
+                        Spacer()
+                    }
+                    .padding(24)
+                }
                 VStack {
                     HStack {
                         Spacer()
@@ -172,9 +196,11 @@ final class FoxPenLink: ObservableObject {
     @Published var image: UIImage?
     @Published var status = "USB 待機中"
     @Published var needsRetry = false
+    @Published var awaitingAuth = false
 
     private var listener: NWListener?
     private var peer: NWConnection?
+    private var authCode = ""
     private var buffer = Data()
     private var expected = 0
     private var last = CGPoint.zero
@@ -243,6 +269,8 @@ final class FoxPenLink: ObservableObject {
             peer = nil
             current.cancel()
         }
+        awaitingAuth = false
+        authCode = ""
         image = nil
         buffer.removeAll(keepingCapacity: true)
         expected = 0
@@ -266,15 +294,22 @@ final class FoxPenLink: ObservableObject {
     }
 
     private func accept(_ connection: NWConnection) {
-        guard peer == nil else { connection.cancel(); return }
+        // 前の PC が残した接続があっても、新しい接続で置き換える。
+        // そうしないと、PC を再起動したときに待受が塞がったままになる。
+        if let old = peer {
+            peer = nil
+            old.cancel()
+        }
         peer = connection
         connection.stateUpdateHandler = { [weak self, weak connection] state in
             guard let self = self, let connection = connection, self.peer === connection else { return }
             switch state {
             case .ready:
                 let code = Int.random(in: 100000...999999)
-                self.status = "FoxPen  \(code)"
-                self.send("FOX1 \(code)\n")
+                self.authCode = code
+                self.awaitingAuth = true
+                self.status = "PC から接続されました"
+                self.send("FOX2 \(code)\n")
                 self.read(connection)
             case .failed, .cancelled:
                 self.reset(connection)
@@ -290,6 +325,8 @@ final class FoxPenLink: ObservableObject {
         peer = nil
         connection.cancel()
         image = nil
+        awaitingAuth = false
+        authCode = ""
         buffer.removeAll(keepingCapacity: true)
         expected = 0
         status = "USB 再接続待ち"
@@ -307,6 +344,15 @@ final class FoxPenLink: ObservableObject {
 
     func sendLift(_ point: CGPoint) {
         send("P \(point.x) \(point.y) 0 0\n")
+    }
+
+    /// iPad の画面の「接続」を 1 回タップしたとき。PC はこの AUTH を返した
+    /// 待受だけを選ぶ。App Preview は画面が見えないので押されない。
+    func confirmAuth() {
+        guard awaitingAuth, !authCode.isEmpty else { return }
+        awaitingAuth = false
+        status = "接続中…"
+        send("AUTH \(authCode)\n")
     }
 
     private func read(_ connection: NWConnection) {
@@ -327,6 +373,7 @@ final class FoxPenLink: ObservableObject {
                 guard let picture = UIImage(data: self.buffer) else { self.reset(connection); return }
                 self.image = picture
                 self.status = ""
+                self.awaitingAuth = false
                 self.expected = 0
                 self.buffer.removeAll(keepingCapacity: true)
                 self.send("OK\n")

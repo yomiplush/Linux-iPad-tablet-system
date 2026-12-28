@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """FoxPen USB の GUI。
 
-メニューから起動し、開始・停止・6 桁の入力・診断を 1 つの窓で行う。
+メニューから起動し、開始・停止・iPad の「接続」待ち・診断を 1 つの窓で行う。
+旧 iPad アプリ（0.6.0）の 6 桁入力にも対応する。
 仮想ペンには /dev/uinput への書き込み権限が要るので、無いときは pkexec で
 その場で用意できるようにする（probe はどちらの権限も要らない）。
 """
@@ -60,10 +61,10 @@ class Window(Adw.ApplicationWindow):
         if demo:
             self._show_demo()
         else:
-            self._append('iPad の USB 接続を検出すると、自動で待受を調べて番号入力を求めます。')
+            self._append('iPad の USB 接続を検出すると、自動で待受を調べて接続を求めます。')
             self._append('iPad の Swift Playgrounds で ▶ を押し、FoxPen を全画面実行します。')
             self._append('右側の App Preview は iPadOS 27 では黒いままのことがあります（▶ なら動きます）。')
-            self._append('複数の待受があるときは、iPad の画面に出ている6桁だけを入力します。')
+            self._append('iPad の画面に「接続」が出たら1回タップ。古いアプリは6桁を入力します。')
             GLib.timeout_add_seconds(1, self._poll_device)
 
     # ---- 画面 ----
@@ -131,7 +132,7 @@ class Window(Adw.ApplicationWindow):
         line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         self.status_label = Gtk.Label(label='待機中', xalign=0)
         self.status_label.add_css_class('status')
-        self.detail_label = Gtk.Label(label='USB 接続で自動 → 番号を入力', xalign=1)
+        self.detail_label = Gtk.Label(label='USB 接続で自動 → iPad で接続', xalign=1)
         self.detail_label.add_css_class('dim')
         self.detail_label.set_hexpand(True)
         self.detail_label.set_ellipsize(Pango.EllipsizeMode.END)
@@ -317,15 +318,10 @@ class Window(Adw.ApplicationWindow):
         return True
 
     def _show_demo(self):
-        self._append('# demo: 画面確認用の表示です')
-        self._append('Streaming eDP-1 1920x1080  Ctrl+C で停止')
-        self._append(' 23.8 fps  取得   38 ms  受信確認   61 ms')
-        self._append('16384 16384 2048 1')
-        self.code_label.set_label('482 913')
-        self.code_revealer.set_reveal_child(True)
-        self._status('iPad の番号を確認', 'eDP-1 1920×1080')
-        self.stats_label.set_label('23.8 fps · 取得 38 ms · 受信確認 61 ms')
-        self.detail_label.remove_css_class('dim')
+        self._append('待受: 49322 番。iPad の画面の「接続」を1回タップしてください。')
+        self._append('古い iPad アプリは、画面の6桁を PC の窓に入力します。')
+        self.code_revealer.set_reveal_child(False)
+        self._status('iPad で接続を確認', '待受 49322 番', running=True)
         self.start_button.set_sensitive(False)
         self.stop_button.set_sensitive(True)
 
@@ -447,22 +443,31 @@ class Window(Adw.ApplicationWindow):
         if kind == 'code':
             count = int(event.get('count') or 0)
             ports = event.get('ports') or []
+            need_code = bool(event.get('need_code', True))
+            tap_ready = bool(event.get('tap_ready', False))
+            port_text = ', '.join(map(str, ports))
             self.waiting_message = ''
-            if count > 1:
-                self.code_note.set_label(f'iPad の画面に出ている6桁を入力（待受 {count} 個）')
-                self._status('iPad の画面の番号を確認',
-                             f'待受 {count} 個: ' + ', '.join(map(str, ports)), running=True)
+            if need_code:
+                if tap_ready:
+                    self.code_note.set_label('iPadで「接続」をタップ、または古いアプリは6桁を入力')
+                else:
+                    self.code_note.set_label('iPad の画面に出ている6桁を入力')
+                self.code_revealer.set_reveal_child(True)
+                self.code_entry.grab_focus()
             else:
-                self.code_note.set_label('iPad の画面に出ている6桁を入力')
-                self._status('iPad の番号を確認',
-                             f'待受 {ports[0]} 番' if ports else '番号を確認', running=True)
+                self.code_revealer.set_reveal_child(False)
             if event.get('retry'):
-                self._append('番号が一致しません。iPad の画面に出ている番号を確認してください。')
+                self._append('番号が一致しません。iPad の画面の表示を確認してください。')
+            elif need_code:
+                self._append(f'待受: {port_text} 番。' +
+                             ('iPadで「接続」をタップ、または6桁を入力します。'
+                              if tap_ready else 'iPadの画面の6桁を入力します。'))
             else:
-                self._append('待受: ' + ', '.join(map(str, ports))
-                             + ' 番。iPad の画面に出ている6桁を入力します。')
-            self.code_revealer.set_reveal_child(True)
-            self.code_entry.grab_focus()
+                self._append(f'待受: {port_text} 番。'
+                             'iPad の画面の「接続」を1回タップしてください。')
+            self._status('iPad で接続を確認',
+                         (f'待受 {count} 個: {port_text}' if count > 1 else
+                          (f'待受 {ports[0]} 番' if ports else '待受')), running=True)
             self._bring_to_front()
         elif kind == 'waiting':
             message = event.get('message') or '待機中'

@@ -28,16 +28,22 @@ FAKE = {
     'idevice_id': 'print("fake-udid")',
     'grim': f'import sys; sys.stdout.buffer.write(bytes.fromhex("{JPEG_HEX}"))',
     'inetcat': '''
-import json, os, struct, sys
+import json, os, struct, sys, time
 port = sys.argv[-1]
 if port not in os.environ.get("FAKE_PORTS", "49321").split(","):
     print("Error connecting to device: Connection refused", flush=True)
     raise SystemExit(1)
 codes = json.loads(os.environ.get("FAKE_CODES", "{}"))
 code = codes.get(port, "123456")
+fox2 = port in os.environ.get("FAKE_FOX2_PORTS", "").split(",")
+auth = port in os.environ.get("FAKE_AUTH_PORTS", "").split(",")
 out = sys.stdout.buffer
-out.write(f"FOX1 {code}\\n".encode())
+out.write(f"FOX{2 if fox2 else 1} {code}\\n".encode())
 out.flush()
+if fox2 and auth:
+    time.sleep(float(os.environ.get("FAKE_AUTH_DELAY", "0.2")))
+    out.write(f"AUTH {code}\\n".encode())
+    out.flush()
 for _ in range(3):
     head = sys.stdin.buffer.read(4)
     if len(head) < 4:
@@ -109,6 +115,31 @@ class RunTests(unittest.TestCase):
         self.assertEqual(code_events[0]['count'], 2)
         self.assertEqual(code_events[0]['ports'], [49321, 49322])
         self.assertEqual(code_events[0]['value'], '', '画面に出ない番号は送らない')
+
+    def test_tap_auth_selects_visible_candidate(self):
+        env = dict(self.env, FAKE_PORTS='49321,49322',
+                   FAKE_FOX2_PORTS='49321,49322',
+                   FAKE_AUTH_PORTS='49322', FOXPEN_EVENTS='1')
+        out, err = io.StringIO(), io.StringIO()
+        with patch.dict(os.environ, env), stdin_text(''), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = f.run(['--probe', '--fps', '60'])
+        self.assertEqual(code, f.EXIT_LINK)
+        self.assertIn('49322 番', out.getvalue())
+        events = [json.loads(line) for line in err.getvalue().splitlines()
+                  if line.startswith('{')]
+        code_events = [e for e in events if e.get('event') == 'code']
+        self.assertFalse(code_events[0]['need_code'])
+        self.assertTrue(code_events[0]['tap_ready'])
+
+    def test_tap_candidate_cannot_use_typed_code(self):
+        env = dict(self.env, FAKE_PORTS='49321',
+                   FAKE_FOX2_PORTS='49321', FAKE_AUTH_PORTS='')
+        with patch.dict(os.environ, env), stdin_text('123456\n'), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                self.assertRaises(SystemExit) as caught:
+            f.run(['--probe', '--fps', '60'])
+        self.assertEqual(str(caught.exception), '番号が一致しません')
 
     def test_wrong_code(self):
         with patch.dict(os.environ, self.env), \

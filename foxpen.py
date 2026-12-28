@@ -536,44 +536,56 @@ def stop_inhibitor(proc):
 
 
 def read_hello(channel, wait):
-    """FOX1 の番号を 1 行待つ。待受でなければ None。"""
+    """FOX1/FOX2 の番号を 1 行待つ。待受でなければ None。
+
+    FOX2 は「接続」ボタンのタップ認証に対応したアプリ。FOX1 は従来の
+    6 桁入力のアプリで、互換のために残している。
+    """
     try:
         if not select.select([channel.reader], [], [], wait)[0]:
             return None
         line = channel.reader.readline(64)
     except OSError:
         return None
-    if line.startswith(b'FOX1 ') and len(line) == 12 and line[5:11].isdigit():
-        return line[5:11].decode('ascii')
+    if len(line) != 12 or not line[5:11].isdigit():
+        return None
+    if line.startswith(b'FOX1 '):
+        return line[5:11].decode('ascii'), False
+    if line.startswith(b'FOX2 '):
+        return line[5:11].decode('ascii'), True
     return None
 
 
 def scan_ports(udid, ports, wait=SCAN_WAIT):
-    """指定の番号を全部調べ、FOX1 を返した待受を port -> 接続 で返す。
+    """指定の番号を全部調べ、FOX1/FOX2 を返した待受を port -> 接続 で返す。
 
     全員から番号を聞くので、同じ iPad に App Preview と全画面の両方が
     待受を張っていても取りこぼさない。どれが画面に見えているかは、
-    利用者が iPad の画面で読んだ 6 桁で後から選ぶ。
+    その後の AUTH タップ（旧アプリは利用者が入力した 6 桁）で選ぶ。
     """
     found = {}
     for port in ports:
         channel = open_usb(udid, port)
-        code = read_hello(channel, wait)
-        if code is None:
+        hello = read_hello(channel, wait)
+        if hello is None:
             channel.close()
             continue
-        found[port] = {'port': port, 'channel': channel, 'code': code}
+        code, tap = hello
+        found[port] = {'port': port, 'channel': channel, 'code': code, 'tap': tap}
     return found
 
 
 def emit_code(candidates, retry=False):
-    """6 桁の入力待ちを GUI に知らせる。コード自体は画面に出さない。"""
+    """認証待ちを GUI に知らせる。コード自体は画面に出さない。"""
+    need_code = any(not candidate['tap'] for candidate in candidates.values())
+    tap_ready = any(candidate['tap'] for candidate in candidates.values())
     event('code', value='', count=len(candidates),
-          ports=sorted(candidates), retry=bool(retry))
+          ports=sorted(candidates), retry=bool(retry),
+          need_code=need_code, tap_ready=tap_ready)
 
 
 def await_code(args, candidates):
-    """iPad の画面に出ている 6 桁を待つ。
+    """iPad の画面の「接続」タップ（または旧アプリの 6 桁入力）を待つ。
 
     待っている間も、まだ開いていない番号に新しい待受が現れていないか
     探し続ける。プレビューだけが先に待受を張り、後から全画面の番号が
@@ -581,8 +593,9 @@ def await_code(args, candidates):
     """
     emit_code(candidates)
     if sys.stdout.isatty():
-        sys.stdout.write('iPad の画面に出た6桁の番号 > ')
+        sys.stdout.write('iPad の画面の「接続」をタップ（古いアプリは6桁を入力） > ')
         sys.stdout.flush()
+    stdin_open = True
     while True:
         removed = False
         for port, candidate in list(candidates.items()):
@@ -595,26 +608,59 @@ def await_code(args, candidates):
         if removed:
             emit_code(candidates)
 
+        readers = [candidates[port]['channel'].reader for port in sorted(candidates)]
+        if stdin_open:
+            readers.append(sys.stdin)
         try:
-            ready = select.select([sys.stdin], [], [], SCAN_INTERVAL)[0]
+            ready = select.select(readers, [], [], SCAN_INTERVAL)[0]
         except (OSError, ValueError):
             return None
-        if ready:
+        if stdin_open and sys.stdin in ready:
             line = sys.stdin.readline()
             if not line:
-                raise SystemExit('番号が入力されませんでした')
-            code = line.strip()
-            if code:
-                match = next((candidate for candidate in candidates.values()
-                              if candidate['code'] == code), None)
-                if match is not None:
-                    return match
-                if not args.auto:
-                    raise SystemExit('番号が一致しません')
-                emit_code(candidates, retry=True)
-                if sys.stdout.isatty():
-                    sys.stdout.write('番号が違います。iPad の画面の番号 > ')
-                    sys.stdout.flush()
+                if any(candidate['tap'] for candidate in candidates.values()):
+                    stdin_open = False
+                else:
+                    raise SystemExit('番号が入力されませんでした')
+            else:
+                code = line.strip()
+                if code:
+                    # 6 桁の入力は旧アプリ（FOX1）の互換だけ。
+                    # 新アプリ（FOX2）は、必ず AUTH のタップを必要とする。
+                    match = next((candidate for candidate in candidates.values()
+                                  if not candidate['tap'] and candidate['code'] == code), None)
+                    if match is not None:
+                        return match
+                    if not args.auto:
+                        raise SystemExit('番号が一致しません')
+                    emit_code(candidates, retry=True)
+                    if sys.stdout.isatty():
+                        sys.stdout.write('番号が違います。iPad の画面の番号 > ')
+                        sys.stdout.flush()
+        for candidate in list(candidates.values()):
+            reader = candidate['channel'].reader
+            if reader not in ready:
+                continue
+            try:
+                line = reader.readline(64)
+            except OSError:
+                line = b''
+            if candidate['tap'] and line.startswith(b'AUTH ') \
+                    and line[5:].strip() == candidate['code'].encode():
+                return candidate
+            if not line or not line.startswith(b'AUTH '):
+                candidate['channel'].close()
+                del candidates[candidate['port']]
+                removed = True
+            else:
+                # 番号が合わない AUTH。この接続は使わない。
+                candidate['channel'].close()
+                del candidates[candidate['port']]
+                removed = True
+        if not candidates:
+            return None
+        if removed:
+            emit_code(candidates)
 
         # 待っている間に、別の FoxPen（たとえば全画面実行）が
         # 新しい番号で待受を張ることがある。まだ開いていない番号だけ見る。
@@ -743,7 +789,7 @@ def run(argv=None):
             if not found:
                 message = (f'{ports[0]}〜{ports[-1]} 番で待ち受けていません。'
                            'iPad の Swift Playgrounds で ▶ を押して FoxPen を'
-                           '全画面実行し、画面に出ている番号（ポート）を確認してください')
+                           '全画面実行し、「USB 待機中」が出ているか確認してください')
                 if not args.auto:
                     raise SystemExit(message)
                 note_wait('app', message)
