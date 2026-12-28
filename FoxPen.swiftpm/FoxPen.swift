@@ -3,7 +3,7 @@ import Network
 import UIKit
 import Darwin
 
-// FoxPen 0.7.0 — USB ミラー専用。
+// FoxPen 0.7.1 — USB ミラー専用。
 // Wi-Fi と拡張（2 台目の出力）は 0.5 で試作し、0.6 で削除した。
 // 画面は SwiftUI で描き、ペン入力だけを透明な UIView で拾う。
 // 0.5.1 の UIKit 直置きは Swift Playgrounds の App Preview で
@@ -37,7 +37,7 @@ struct ContentView: View {
                         .scaledToFit()
                 } else if !link.awaitingAuth {
                     VStack(spacing: 14) {
-                        Text("FoxPen 0.7.0")
+                        Text("FoxPen 0.7.1")
                             .font(.system(size: 19, weight: .semibold, design: .monospaced))
                             .foregroundColor(.white.opacity(0.55))
                         Text(link.status)
