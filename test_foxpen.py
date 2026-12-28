@@ -173,6 +173,18 @@ class StreamTests(unittest.TestCase):
             f.stream(self.channel, link, 'DP-1', self.args, self.stats)
         self.assertIn('-c', capture.call_args[0][0])
 
+    def test_x11_capture_uses_maim(self):
+        self.args.ack_timeout = 0.05
+        screen = {'name': 'screen', 'width': 1280, 'height': 720,
+                  'x': 0, 'y': 0, 'capture': 'maim'}
+        link = f.Link(io.BytesIO(b''), None, 1)
+        with patch.object(f.sp, 'check_output', return_value=JPEG) as capture:
+            f.stream(self.channel, link, screen, self.args, self.stats)
+        command = capture.call_args[0][0]
+        self.assertEqual(command[0], 'maim')
+        self.assertEqual(command[command.index('-g') + 1], '1280x720+0+0')
+        self.assertNotIn('-u', command)
+
     def test_capture_probe_includes_cursor(self):
         with patch.object(f.sp, 'check_output', return_value=JPEG) as capture:
             ok, _ = f.capture_probe('DP-1')
@@ -263,6 +275,33 @@ class OutputTests(unittest.TestCase):
              'scale': 1.0, 'transform': 1}])
         self.assertEqual([entry['rotated'] for entry in entries], [False, True])
 
+    def test_sway(self):
+        entries = f.sway_entries([
+            {'name': 'eDP-1', 'active': True, 'scale': 1.0, 'transform': 'normal',
+             'rect': {'x': 0, 'y': 0, 'width': 1920, 'height': 1080}},
+            {'name': 'DP-1', 'active': True, 'scale': 1.0, 'transform': '90',
+             'rect': {'x': 1920, 'y': 0, 'width': 1080, 'height': 1920}},
+            {'name': 'HDMI-A-1', 'active': False,
+             'rect': {'x': 0, 'y': 0, 'width': 1, 'height': 1}},
+        ])
+        self.assertEqual([entry['name'] for entry in entries], ['eDP-1', 'DP-1'])
+        self.assertEqual([entry['rotated'] for entry in entries], [False, True])
+
+    def test_x11(self):
+        entries = f.x11_entries(
+            'Screen 0: minimum 1 x 1, current 3200 x 1080, maximum 32767 x 32767\n'
+            'eDP-1 connected primary 1920x1080+0+0 '
+            '(normal left inverted right x axis y axis) 300mm x 200mm\n'
+            'DP-1 connected 1080x1920+1920+0 left '
+            '(normal left inverted right x axis y axis) 300mm x 200mm\n'
+            'HDMI-A-1 disconnected (normal left inverted right x axis y axis)\n')
+        self.assertEqual(entries, [
+            {'name': 'eDP-1', 'width': 1920, 'height': 1080, 'x': 0, 'y': 0,
+             'scale': 1.0, 'rotated': False},
+            {'name': 'DP-1', 'width': 1080, 'height': 1920, 'x': 1920, 'y': 0,
+             'scale': 1.0, 'rotated': True},
+        ])
+
     def test_layout(self):
         self.assertEqual(f.layout_of(self.TWO),
                          {'x': 0, 'y': 0, 'width': 3200, 'height': 1080})
@@ -294,12 +333,66 @@ class OutputTests(unittest.TestCase):
                 patch.object(f, 'hyprland_outputs', return_value=self.ONE):
             self.assertEqual(f.monitor()['name'], 'eDP-1')
 
+    def test_x11_fallback(self):
+        with patch.object(f, 'niri_outputs', return_value=None), \
+                patch.object(f, 'hyprland_outputs', return_value=None), \
+                patch.object(f, 'sway_outputs', return_value=None), \
+                patch.object(f, 'wayland_session', return_value=False), \
+                patch.object(f, 'x11_outputs', return_value=self.ONE):
+            chosen = f.monitor()
+        self.assertEqual(chosen['name'], 'eDP-1')
+        self.assertEqual(chosen['capture'], 'maim')
+
+    def test_unsupported_wayland(self):
+        with patch.object(f, 'niri_outputs', return_value=None), \
+                patch.object(f, 'hyprland_outputs', return_value=None), \
+                patch.object(f, 'sway_outputs', return_value=None), \
+                patch.object(f, 'wayland_session', return_value=True):
+            with self.assertRaises(SystemExit) as caught:
+                f.monitor()
+        self.assertIn('未対応', str(caught.exception))
+
     def test_no_compositor(self):
         with patch.object(f, 'niri_outputs', return_value=None), \
-                patch.object(f, 'hyprland_outputs', return_value=None):
+                patch.object(f, 'hyprland_outputs', return_value=None), \
+                patch.object(f, 'sway_outputs', return_value=None), \
+                patch.object(f, 'wayland_session', return_value=False), \
+                patch.object(f, 'x11_outputs', return_value=None):
             with self.assertRaises(SystemExit) as caught:
                 f.monitor()
         self.assertIn('niri', str(caught.exception))
+
+
+class CaptureCommandTests(unittest.TestCase):
+    def setUp(self):
+        self.args = f.options([])
+
+    def test_grim_command(self):
+        self.args.scale = 0.75
+        command = f.capture_command('DP-1', self.args)
+        self.assertEqual(command[0], 'grim')
+        self.assertIn('-c', command)
+        self.assertEqual(command[command.index('-s') + 1], '0.75')
+
+    def test_maim_command(self):
+        screen = {'name': 'HDMI-A-1', 'width': 1280, 'height': 800,
+                  'x': 1920, 'y': 0, 'capture': 'maim'}
+        command = f.capture_command(screen, self.args)
+        self.assertEqual(command[0], 'maim')
+        self.assertEqual(command[command.index('-f') + 1], 'jpg')
+        self.assertEqual(command[command.index('-m') + 1], '8')
+        self.assertEqual(command[command.index('-g') + 1], '1280x800+1920+0')
+        self.assertNotIn('-u', command)
+
+    def test_maim_probe(self):
+        screen = {'name': 'screen', 'width': 1280, 'height': 720,
+                  'x': 0, 'y': 0, 'capture': 'maim'}
+        with patch.object(f.sp, 'check_output', return_value=JPEG) as probe:
+            ok, _ = f.capture_probe(screen)
+        self.assertTrue(ok)
+        command = probe.call_args[0][0]
+        self.assertEqual(command[0], 'maim')
+        self.assertEqual(command[command.index('-m') + 1], '8')
 
 
 class MappingTests(unittest.TestCase):

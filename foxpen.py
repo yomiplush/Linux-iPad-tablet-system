@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""FoxPen USB 0.6 — PC 側。
+"""FoxPen USB 0.8 — PC 側。
 
-Wayland の出力（niri か Hyprland）を grim で JPEG にし、USB（inetcat / usbmuxd）
-経由で iPad へ送る。iPad から届く P イベントを uinput の仮想ペンへ流す。
-Wi-Fi と拡張（2 台目の出力）、回転は 0.6 で削除した。USB のミラー専用。
+Wayland の出力（niri / Hyprland / sway）は grim、X11 は maim で JPEG にし、
+USB（inetcat / usbmuxd）経由で iPad へ送る。iPad から届く P イベントを
+uinput の仮想ペンへ流し、K undo / K redo を仮想キーボードで送る。
 仕様は 設計書.md を参照。
 """
 import argparse
 import json
 import os
+import re
 import select
 import shutil
 import signal
@@ -39,7 +40,7 @@ REASONS = {
     'packet': 'プロトコル違反のデータを受信しました',
     'ack': '画面の受信確認がタイムアウトしました',
     'write': '送信がタイムアウトしました（iPad が読み取っていません）',
-    'capture': '画面取得に失敗しました（grim）',
+    'capture': '画面取得に失敗しました',
     'peer': 'inetcat が終了しました',
 }
 
@@ -89,7 +90,8 @@ def niri_outputs():
     if not shutil.which('niri'):
         return None
     try:
-        data = json.loads(sp.check_output(['niri', 'msg', '--json', 'outputs'], timeout=3))
+        data = json.loads(sp.check_output(
+            ['niri', 'msg', '--json', 'outputs'], timeout=3, stderr=sp.DEVNULL))
     except (OSError, sp.SubprocessError, json.JSONDecodeError, ValueError):
         return None
     return niri_entries(data)
@@ -100,10 +102,82 @@ def hyprland_outputs():
     if not shutil.which('hyprctl'):
         return None
     try:
-        monitors = json.loads(sp.check_output(['hyprctl', '-j', 'monitors'], timeout=3))
+        monitors = json.loads(sp.check_output(
+            ['hyprctl', '-j', 'monitors'], timeout=3, stderr=sp.DEVNULL))
     except (OSError, sp.SubprocessError, json.JSONDecodeError, ValueError):
         return None
     return hyprland_entries(monitors)
+
+
+def sway_entries(outputs):
+    """swaymsg -t get_outputs -r の結果を共通の形にそろえる。"""
+    entries = []
+    for output in outputs:
+        if not output.get('active', True):
+            continue
+        rect = output.get('rect') or {}
+        width = int(rect.get('width') or 0)
+        height = int(rect.get('height') or 0)
+        if width <= 0 or height <= 0:
+            continue
+        transform = output.get('transform', 'normal')
+        entries.append({
+            'name': output['name'], 'width': width, 'height': height,
+            'x': int(rect.get('x') or 0), 'y': int(rect.get('y') or 0),
+            'scale': float(output.get('scale') or 1),
+            'rotated': transform not in (None, 'normal', 0, '0')})
+    return entries
+
+
+def sway_outputs():
+    """sway の出力。sway でなければ None。"""
+    if not shutil.which('swaymsg'):
+        return None
+    try:
+        outputs = json.loads(sp.check_output(
+            ['swaymsg', '-t', 'get_outputs', '-r'], timeout=3, stderr=sp.DEVNULL))
+    except (OSError, sp.SubprocessError, json.JSONDecodeError, ValueError):
+        return None
+    return sway_entries(outputs)
+
+
+X11_OUTPUT = re.compile(
+    r'^(\S+) connected(?: primary)? (\d+)x(\d+)\+(-?\d+)\+(-?\d+)(.*)$')
+
+
+def x11_entries(text):
+    """xrandr --query の出力を共通の形にそろえる。"""
+    entries = []
+    for line in text.splitlines():
+        match = X11_OUTPUT.match(line)
+        if match is None:
+            continue
+        name, width, height, x, y, rest = match.groups()
+        before_paren = rest.split('(', 1)[0]
+        rotated = any(token in ('left', 'right', 'inverted')
+                      for token in before_paren.split())
+        entries.append({
+            'name': name, 'width': int(width), 'height': int(height),
+            'x': int(x), 'y': int(y), 'scale': 1.0, 'rotated': rotated})
+    return entries
+
+
+def x11_outputs():
+    """X11 の出力。xrandr が使えなければ None。"""
+    if not os.environ.get('DISPLAY') or not shutil.which('xrandr'):
+        return None
+    try:
+        text = sp.check_output(
+            ['xrandr', '--query'], timeout=3, stderr=sp.DEVNULL).decode('utf-8', 'replace')
+    except (OSError, sp.SubprocessError):
+        return None
+    return x11_entries(text)
+
+
+def wayland_session():
+    """Wayland のセッションで動いているか。"""
+    return bool(os.environ.get('WAYLAND_DISPLAY')
+                or os.environ.get('XDG_SESSION_TYPE') == 'wayland')
 
 
 def layout_of(entries):
@@ -115,30 +189,41 @@ def layout_of(entries):
     return {'x': left, 'y': top, 'width': right - left, 'height': bottom - top}
 
 
+def choose_output(found, name, capture):
+    if not found:
+        raise SystemExit('有効な出力がありません')
+    layout = layout_of(found)
+    if name is not None:
+        chosen = next((entry for entry in found if entry['name'] == name), None)
+        if chosen is None:
+            raise SystemExit(f'出力 {name} が見つかりません（'
+                             + ', '.join(entry['name'] for entry in found) + '）')
+    else:
+        if len(found) != 1:
+            names = ', '.join(entry['name'] for entry in found)
+            raise SystemExit(f'ミラーには出力を 1 台にしてください（今は {names}）。'
+                             '2 台あるときは --output で iPad に送る 1 台を選べます')
+        chosen = found[0]
+    if chosen['rotated']:
+        raise SystemExit(f'出力 {chosen["name"]} が回転しています。回転なしで使ってください')
+    return dict(chosen, layout=layout, capture=capture)
+
+
 def monitor(name=None):
     """iPad に送る出力を 1 台決める。拡張は 0.6 で削除した。"""
-    for find in (niri_outputs, hyprland_outputs):
+    for find in (niri_outputs, hyprland_outputs, sway_outputs):
         found = find()
         if found is None:
             continue
-        if not found:
-            raise SystemExit('有効な出力がありません')
-        layout = layout_of(found)
-        if name is not None:
-            chosen = next((entry for entry in found if entry['name'] == name), None)
-            if chosen is None:
-                raise SystemExit(f'出力 {name} が見つかりません（'
-                                 + ', '.join(entry['name'] for entry in found) + '）')
-        else:
-            if len(found) != 1:
-                names = ', '.join(entry['name'] for entry in found)
-                raise SystemExit(f'ミラーには出力を 1 台にしてください（今は {names}）。'
-                                 '2 台あるときは --output で iPad に送る 1 台を選べます')
-            chosen = found[0]
-        if chosen['rotated']:
-            raise SystemExit(f'出力 {chosen["name"]} が回転しています。回転なしで使ってください')
-        return dict(chosen, layout=layout)
-    raise SystemExit('niri か Hyprland のセッションで実行してください')
+        return choose_output(found, name, 'grim')
+    if wayland_session():
+        raise SystemExit('この Wayland セッションは未対応です（niri / Hyprland / sway に対応）。'
+                         'X11 セッションで実行するか、対応コンポジタで使ってください')
+    found = x11_outputs()
+    if found is not None:
+        return choose_output(found, name, 'maim')
+    raise SystemExit('画面の出力を取得できません。X11 か niri / Hyprland / sway の'
+                     'セッションで実行してください')
 
 
 def tablet():
@@ -387,14 +472,26 @@ class Link:
                 emit(self.ui, (*self.last, 0, 0))
 
 
+def capture_command(output, args=None, probe=False):
+    """選択した取得バックエンドのコマンドを返す。"""
+    if isinstance(output, dict) and output.get('capture') == 'maim':
+        quality = 8 if probe else max(1, min(10, round(args.quality / 10)))
+        geometry = f"{output['width']}x{output['height']}+{output['x']}+{output['y']}"
+        return ['maim', '-q', '-f', 'jpg', '-m', str(quality), '-g', geometry]
+    name = output['name'] if isinstance(output, dict) else output
+    command = ['grim', '-c', '-o', name]
+    if probe:
+        return command + ['-s', '1', '-t', 'jpeg', '-q', '80', '-']
+    return command + ['-s', f'{args.scale:g}', '-t', 'jpeg', '-q', str(args.quality), '-']
+
+
 def capture_probe(output, timeout=3.0):
-    """grim が実際に 1 枚取れるかを試す。取れないときは理由を返す。"""
+    """画面取得バックエンドが実際に 1 枚取れるかを試す。"""
+    backend = output.get('capture', 'grim') if isinstance(output, dict) else 'grim'
     try:
-        data = sp.check_output(
-            ['grim', '-c', '-o', output, '-s', '1', '-t', 'jpeg', '-q', '80', '-'],
-            timeout=timeout)
+        data = sp.check_output(capture_command(output, probe=True), timeout=timeout)
     except sp.TimeoutExpired:
-        return False, f'{timeout:g} 秒で返りません（画面スリープか screencopy を確認）'
+        return False, f'{timeout:g} 秒で返りません（画面スリープか {backend} を確認）'
     except (sp.CalledProcessError, OSError) as exc:
         return False, str(exc)
     if not data.startswith(b'\xff\xd8'):
@@ -411,32 +508,29 @@ def check(args=None):
         rows.append((ok, label, hint))
 
     add(sys.version_info >= (3, 9), f'Python {sys.version.split()[0]}', '3.9 以上が必要')
-    add(bool(shutil.which('niri') or shutil.which('hyprctl')), 'コンポジタ（niri か Hyprland）',
-        'niri-session で起動する')
-    add(bool(shutil.which('grim')), 'grim', 'pacman -S grim')
     add(bool(shutil.which('systemd-inhibit')), 'systemd-inhibit（画面スリープ抑止）',
         'systemd の標準コマンドを入れる')
-    for command, hint in (('idevice_id', 'pacman -S libusbmuxd'),
-                          ('inetcat', 'pacman -S libimobiledevice')):
+    for command, hint in (('idevice_id', 'libusbmuxd を入れる'),
+                          ('inetcat', 'libimobiledevice を入れる')):
         add(bool(shutil.which(command)), command, hint)
     try:
         import evdev  # noqa: F401
-        add(True, 'python-evdev', 'pacman -S python-evdev')
+        add(True, 'python-evdev')
     except ImportError:
-        add(False, 'python-evdev', 'pacman -S python-evdev')
+        add(False, 'python-evdev', 'python3-evdev / python-evdev を入れる')
 
-    if shutil.which('niri') or shutil.which('hyprctl'):
-        try:
-            chosen = monitor()
-            add(True, f'出力 {chosen["name"]} {chosen["width"]}x{chosen["height"]}',
-                '回転なしの出力を 1 台だけにする')
-            ok, detail = capture_probe(chosen['name'])
-            add(ok, f'画面取得 grim {detail}',
-                '画面がスリープしていないか、niri の screencopy を確認する')
-        except SystemExit as exc:
-            add(False, f'出力: {exc}', '回転なしの出力を 1 台だけにする')
-        except (OSError, sp.SubprocessError, json.JSONDecodeError, KeyError) as exc:
-            add(False, f'出力: {exc}', 'デスクトップのセッションで実行する')
+    try:
+        chosen = monitor()
+        add(True, f'画面 {chosen["name"]} {chosen["width"]}x{chosen["height"]}'
+                  f'（{chosen["capture"]}）',
+            '回転なしの出力を 1 台だけにする')
+        ok, detail = capture_probe(chosen)
+        add(ok, f'画面取得 {chosen["capture"]} {detail}',
+            '画面がスリープしていないか、取得ツールとセッションを確認する')
+    except SystemExit as exc:
+        add(False, f'画面: {exc}', 'X11 か niri / Hyprland / sway のセッションで実行する')
+    except (OSError, sp.SubprocessError, json.JSONDecodeError, KeyError) as exc:
+        add(False, f'画面: {exc}', 'デスクトップのセッションで実行する')
 
     if shutil.which('idevice_id'):
         try:
@@ -461,21 +555,23 @@ def check(args=None):
 
 def list_outputs():
     """出力の名前と位置を出す（GUI と切り分け用）。"""
-    for find in (niri_outputs, hyprland_outputs):
+    for find, capture in ((niri_outputs, 'grim'), (hyprland_outputs, 'grim'),
+                          (sway_outputs, 'grim'), (x11_outputs, 'maim')):
         found = find()
         if found is None:
             continue
         for entry in found:
             mark = '（回転）' if entry['rotated'] else ''
             print(f"{entry['name']}  {entry['width']}x{entry['height']}  "
-                  f"at {entry['x']},{entry['y']}{mark}")
+                  f"at {entry['x']},{entry['y']}  [{capture}]{mark}")
         return 0
-    raise SystemExit('niri か Hyprland のセッションで実行してください')
+    raise SystemExit('画面の出力を取得できません。X11 か niri / Hyprland / sway の'
+                     'セッションで実行してください')
 
 
 def options(argv=None):
     parser = argparse.ArgumentParser(
-        description='FoxPen USB: Wayland（niri / Hyprland）の画面を iPad に映し、Pencil 入力を仮想ペンへ送る')
+        description='FoxPen USB: Linux（Wayland/X11）の画面を iPad に映し、Pencil 入力を仮想ペンへ送る')
     parser.add_argument('--probe', action='store_true', help='仮想ペンを作らずに値を表示する')
     parser.add_argument('--check', action='store_true', help='環境を検査して終了する')
     parser.add_argument('--auto', action='store_true',
@@ -484,7 +580,7 @@ def options(argv=None):
     parser.add_argument('--gamma', type=float, default=1.0, help='筆圧のカーブ (0.2-4.0, 既定 1.0)')
     parser.add_argument('--quality', type=int, default=80, help='JPEG の品質 (1-100, 既定 80)')
     parser.add_argument('--scale', type=float, default=1.0,
-                        help='取得時の縮小率 (0.25-1.0, 既定 1.0)。0.75 で帯域と遅延が下がる')
+                        help='取得時の縮小率 (0.25-1.0, 既定 1.0)。0.75 で帯域と遅延が下がる（X11 は原寸）')
     parser.add_argument('--output', help='キャプチャする出力名（既定は自動で 1 台を選ぶ）')
     parser.add_argument('--port', type=int, default=PORT, help='TCP のポート（既定 49321）')
     parser.add_argument('--ack-timeout', type=float, default=4.0, help='受信確認の待ち時間（秒）')
@@ -742,9 +838,7 @@ def stream(channel, link, output, args, stats):
             started = time.monotonic()
             try:
                 data = sp.check_output(
-                    ['grim', '-c', '-o', output, '-s', f'{args.scale:g}', '-t', 'jpeg',
-                     '-q', str(args.quality), '-'],
-                    timeout=args.capture_timeout)
+                    capture_command(output, args), timeout=args.capture_timeout)
                 payload = frame(data)
             except (sp.TimeoutExpired, sp.CalledProcessError, OSError, ValueError):
                 link.fail('capture')
@@ -796,6 +890,8 @@ def run(argv=None):
     if os.geteuid() == 0:
         raise SystemExit('Run as desktop user')
     chosen = monitor(args.output)
+    if chosen['capture'] == 'maim' and args.scale != 1:
+        print('X11（maim）では --scale は使えないため原寸で送ります', file=sys.stderr)
     stats = Stats()
     ports = [args.port + offset for offset in range(SCAN_PORTS)]
     reason = 'user'
@@ -816,7 +912,7 @@ def run(argv=None):
             try:
                 ui = tablet()
             except ImportError:
-                raise SystemExit('python-evdev がありません（pacman -S python-evdev）')
+                raise SystemExit('python-evdev がありません（各ディストリの python3-evdev を入れる）')
             stack.callback(ui.close)
             try:
                 keyboard_ui = keyboard()
@@ -861,13 +957,14 @@ def run(argv=None):
                                 keyboard=keyboard_ui).start()
                     route = 'USB'
                     print(f'Streaming {chosen["name"]} {chosen["width"]}x{chosen["height"]}'
-                          f'（{route} / ミラー / {candidate["port"]} 番）  Ctrl+C で停止'
+                          f'（{route} / ミラー / {chosen["capture"]} / {candidate["port"]} 番）'
+                          '  Ctrl+C で停止'
                           + ('（probe: 仮想ペンなし）' if args.probe else ''))
                     event('streaming', output=chosen['name'],
                           width=chosen['width'], height=chosen['height'],
-                          route=route, port=candidate['port'])
+                          route=route, capture=chosen['capture'], port=candidate['port'])
                     stats.restart_window()
-                    stream(channel, link, chosen['name'], args, stats)
+                    stream(channel, link, chosen, args, stats)
                     if link.reason is None:
                         link.fail('user')
                     channel.stop()

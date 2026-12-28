@@ -67,6 +67,7 @@ class Window(Adw.ApplicationWindow):
             self._append('iPad の Swift Playgrounds で ▶ を押し、FoxPen を全画面実行します。')
             self._append('右側の App Preview は iPadOS 27 では黒いままのことがあります（▶ なら動きます）。')
             self._append('「開始」のあと、iPad の画面に「接続」が出たら1回タップ。古いアプリは6桁を入力します。')
+            self._append('iPad で2本指タップ=元に戻す、3本指タップ=やり直す（Krita など）。')
             GLib.timeout_add_seconds(1, self._poll_device)
 
     # ---- 画面 ----
@@ -222,7 +223,7 @@ class Window(Adw.ApplicationWindow):
         grid.append(self._spin_row('JPEG 品質', 1, 100, 1, self.options['quality'], 'quality'))
         grid.append(self._spin_row('縮小率', 25, 100, 5, round(self.options['scale'] * 100), 'scale'))
         grid.append(self._spin_row('待受ポート', 1024, 65535, 1, self.options['port'], 'port'))
-        note = Gtk.Label(label='iPad 側に表示された番号に合わせる（自動で隣も試します）', xalign=0)
+        note = Gtk.Label(label='待受ポート。iPad 側は 49321 から順に使います', xalign=0)
         note.add_css_class('dim')
         grid.append(note)
         popover.set_child(grid)
@@ -565,10 +566,16 @@ def self_test():
     add(os.path.exists(BACKEND), 'foxpen.py', 'install.sh をやり直す')
     python = ui.backend_python(APP_DIR)
     add(True, f'backend: {python}')
-    for command, hint in (('grim', 'pacman -S grim'), ('idevice_id', 'pacman -S libusbmuxd'),
-                          ('inetcat', 'pacman -S libimobiledevice'),
-                          ('niri', 'niri のセッションで使う')):
-        add(bool(shutil.which(command)), command, hint)
+    add(bool(shutil.which('idevice_id')), 'idevice_id（libusbmuxd）',
+        'ディストリの libusbmuxd を入れる')
+    add(bool(shutil.which('inetcat')), 'inetcat（libimobiledevice）',
+        'ディストリの libimobiledevice を入れる')
+    display_ok = (
+        bool(shutil.which('grim'))
+        and any(shutil.which(command) for command in ('niri', 'hyprctl', 'swaymsg'))
+    ) or (bool(shutil.which('maim')) and bool(shutil.which('xrandr')))
+    add(display_ok, '画面取得（Wayland: grim / X11: maim）',
+        '対応する取得ツールを入れる')
     try:
         subprocess.run([python, '-c', 'import evdev'], check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

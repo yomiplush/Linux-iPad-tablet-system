@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=FoxPen USB Installer
+Comment=Install FoxPen USB into the user's home directory
+Exec=AppRun
+Icon=foxpen
+Terminal=true
+Categories=Graphics;
+NoDisplay=true

@@ -239,7 +239,7 @@ struct FoxPenSettingsView: View {
                 Section("タップ操作") {
                     Toggle("2本指タップで元に戻す（Ctrl+Z）", isOn: $twoFingerUndo)
                     Toggle("3本指タップでやり直す（Ctrl+Shift+Z）", isOn: $threeFingerRedo)
-                    Text("タップは PC の仮想キーボードでショートカットを送ります。Krita など、入力先のウィンドウを前面にしてください。")
+                    Text("タップは PC の仮想キーボードでショートカットを送ります。PC 側も FoxPen 0.8.0 にし、Krita など入力先のウィンドウを前面にしてください。古い PC のままならタップ操作をオフにします。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

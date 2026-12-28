@@ -13,6 +13,11 @@ import time
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 GUI = os.path.join(APP_DIR, 'foxpen_gui.py')
 PYTHON = os.environ.get('FOXPEN_GUI_PYTHON') or sys.executable
+SESSION_KEYS = ('WAYLAND_DISPLAY', 'DISPLAY', 'XAUTHORITY', 'NIRI_SOCKET',
+                'HYPRLAND_INSTANCE_SIGNATURE', 'SWAYSOCK', 'XDG_RUNTIME_DIR',
+                'DBUS_SESSION_BUS_ADDRESS', 'XDG_SESSION_TYPE')
+COMPOSITORS = {'niri', 'Hyprland', 'sway', 'gnome-shell', 'kwin_wayland',
+               'Xorg', 'Xwayland', 'weston', 'plasmashell', 'ksmserver'}
 
 
 def usb_present():
@@ -45,7 +50,7 @@ def gui_running():
 
 
 def session_env():
-    """GUI を起動するための環境。systemd から空なら niri から拾う。"""
+    """GUI を起動するための環境。systemd から空ならデスクトップから拾う。"""
     env = os.environ.copy()
     env.setdefault('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')
     if env.get('WAYLAND_DISPLAY') or env.get('DISPLAY'):
@@ -54,28 +59,37 @@ def session_env():
         entries = os.listdir('/proc')
     except OSError:
         return env
+    wayland = None
+    x11 = None
     for entry in entries:
         if not entry.isdigit():
             continue
         try:
             with open(f'/proc/{entry}/comm', encoding='utf-8') as handle:
                 comm = handle.read().strip()
-            if comm not in ('niri', 'Hyprland'):
-                continue
             with open(f'/proc/{entry}/environ', 'rb') as handle:
                 raw = handle.read().split(b'\0')
         except OSError:
             continue
+        found = {}
         for item in raw:
             if b'=' not in item:
                 continue
             key, _, value = item.partition(b'=')
             key = key.decode('utf-8', 'replace')
-            if key in ('WAYLAND_DISPLAY', 'DISPLAY', 'NIRI_SOCKET',
-                       'HYPRLAND_INSTANCE_SIGNATURE', 'XDG_RUNTIME_DIR'):
-                env.setdefault(key, value.decode('utf-8', 'replace'))
-        if env.get('WAYLAND_DISPLAY'):
-            break
+            if key in SESSION_KEYS:
+                found[key] = value.decode('utf-8', 'replace')
+        if found.get('WAYLAND_DISPLAY'):
+            if wayland is None or comm in COMPOSITORS:
+                wayland = found
+        elif found.get('DISPLAY'):
+            if x11 is None or comm in COMPOSITORS:
+                x11 = found
+    chosen = wayland or x11
+    if chosen is not None:
+        for key in SESSION_KEYS:
+            if key in chosen:
+                env.setdefault(key, chosen[key])
     return env
 
 

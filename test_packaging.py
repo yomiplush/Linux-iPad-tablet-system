@@ -1,0 +1,132 @@
+"""配布用のシェルスクリプトを、実システムを変えずに検証する。"""
+import os
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+
+
+class LauncherTests(unittest.TestCase):
+    def run_script(self, relative, *args, path=None, extra_env=None):
+        env = os.environ.copy()
+        if path is not None:
+            env['PATH'] = path
+        if extra_env:
+            env.update(extra_env)
+        return subprocess.run(
+            ['/bin/bash', str(ROOT / relative), *args], env=env,
+            capture_output=True, text=True, timeout=10)
+
+    def test_bootstrap_help(self):
+        result = self.run_script('bootstrap.sh', '--help')
+        self.assertEqual(result.returncode, 0)
+        self.assertIn('curl -fsSL', result.stdout)
+        self.assertIn('FOXPEN_REF', result.stdout)
+
+    def test_bootstrap_rejects_unknown_argument(self):
+        result = self.run_script('bootstrap.sh', '--nothing')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('使い方', result.stderr)
+
+    def test_install_deps_help(self):
+        result = self.run_script('install-deps.sh', '--help')
+        self.assertEqual(result.returncode, 0)
+        self.assertIn('--install', result.stdout)
+
+    def run_print(self, manager):
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp) / manager
+            executable.write_text('#!/bin/sh\nexit 0\n', encoding='utf-8')
+            executable.chmod(executable.stat().st_mode | stat.S_IXUSR)
+            # --print はシェル組み込みだけで動くので、この PATH だけで足りる。
+            return self.run_script('install-deps.sh', '--print', path=tmp)
+
+    def test_package_command_for_each_distro(self):
+        expected = {
+            'apt-get': ('apt-get install -y ', 'libimobiledevice-utils'),
+            'dnf': ('dnf install -y ', 'libusbmuxd-utils'),
+            'pacman': ('pacman -S --needed --noconfirm ', 'libimobiledevice'),
+            'zypper': ('zypper --non-interactive install ', 'imobiledevice-tools'),
+        }
+        for manager, (command, package) in expected.items():
+            with self.subTest(manager=manager):
+                result = self.run_print(manager)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(command, result.stdout)
+                self.assertIn(package, result.stdout)
+                self.assertIn('maim', result.stdout)
+                self.assertIn('acl', result.stdout)
+
+    def test_unknown_package_manager(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self.run_script('install-deps.sh', '--print', path=tmp)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('分かりません', result.stdout)
+
+
+class AppRunTests(unittest.TestCase):
+    def test_help(self):
+        result = subprocess.run(
+            ['/bin/sh', str(ROOT / 'packaging/appimage/AppRun'), '--help'],
+            capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn('AppImage', result.stdout)
+        self.assertIn('FOXPEN_APPIMAGE_LAUNCH', result.stdout)
+
+    def test_invokes_bundled_installer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            appdir = Path(tmp)
+            src = appdir / 'usr/share/foxpen'
+            src.mkdir(parents=True)
+            marker = appdir / 'installed'
+            (src / 'install-deps.sh').write_text(
+                '#!/bin/sh\nexit 0\n', encoding='utf-8')
+            (src / 'install.sh').write_text(
+                f'#!/bin/sh\necho yes > "{marker}"\n', encoding='utf-8')
+            result = subprocess.run(
+                ['/bin/sh', str(ROOT / 'packaging/appimage/AppRun')],
+                env={**os.environ, 'APPDIR': str(appdir)},
+                capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(marker.exists())
+            self.assertIn('インストールが完了しました', result.stdout)
+
+
+class BuildAppImageTests(unittest.TestCase):
+    def test_checksum_file_can_verify_downloaded_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tool = Path(tmp) / 'fake-appimagetool'
+            tool.write_text(
+                '#!/bin/sh\n'
+                'for last do :; done\n'
+                'printf "FAKE-APPIMAGE" > "$last"\n',
+                encoding='utf-8')
+            tool.chmod(tool.stat().st_mode | stat.S_IXUSR)
+            outdir = Path(tmp) / 'dist'
+            env = {
+                **os.environ,
+                'APPIMAGETOOL': str(tool),
+                'OUTDIR': str(outdir),
+                'APPIMAGE_EXTRACT_AND_RUN': '1',
+            }
+            result = subprocess.run(
+                ['/bin/bash', str(ROOT / 'scripts/build-appimage.sh')],
+                env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            image = outdir / 'FoxPen-USB-0.8.0-x86_64.AppImage'
+            self.assertEqual(image.read_bytes(), b'FAKE-APPIMAGE')
+            checksum = (outdir / (image.name + '.sha256')).read_text()
+            self.assertEqual(
+                checksum.split()[1], image.name,
+                'sha256sum -c をダウンロード先で実行できるようファイル名だけを書く')
+            verify = subprocess.run(
+                ['sha256sum', '-c', image.name + '.sha256'],
+                cwd=outdir, capture_output=True, text=True, timeout=10)
+            self.assertEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+
+
+if __name__ == '__main__':
+    unittest.main()

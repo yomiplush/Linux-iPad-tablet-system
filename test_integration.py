@@ -168,8 +168,8 @@ class RunTests(unittest.TestCase):
         out = io.StringIO()
         with patch.dict(os.environ, self.env), contextlib.redirect_stdout(out):
             f.run(['--check'])
-        self.assertIn('OK  コンポジタ（niri か Hyprland）', out.getvalue())
-        self.assertIn('OK  出力 eDP-1 1920x1080', out.getvalue())
+        self.assertIn('OK  画面 eDP-1 1920x1080（grim）', out.getvalue())
+        self.assertIn('OK  画面取得 grim', out.getvalue())
         self.assertIn('USB 接続の iOS 端末 1 台', out.getvalue())
 
 

@@ -1,5 +1,32 @@
 # 変更履歴
 
+## 0.8.0 — 2026-12-28
+
+**iPad をタッチ操作対応の液タブにし、Linux の X11 と主要ディストリビューションへ広げた。**
+
+- iPad アプリ 0.8.0（build 14）: 画面下にドラッグできるフローティング設定ボタンを追加し、
+  タップで設定シートを開く。設定は AppStorage に保存する
+- ピンチズームと2本指パンを iPad 内の表示だけに適用する（1〜5倍）。PC の画面は変えず、
+  Apple Pencil の座標は表示の拡大・移動を打ち消して PC へ送る
+- 2本指タップで元に戻す（`K undo` → Ctrl+Z）、3本指タップでやり直す
+  （`K redo` → Ctrl+Shift+Z）。PC に仮想キーボードを追加し、Krita などのショートカットとして
+  入力する。タップは 0.7 秒未満・移動 8 ポイント以下・最大3本指。設定で無効にできる
+- 0.8.0 の iPad アプリだけを古い PC に接続した場合、画面転送は動くが、タップすると
+  古い PC が `K` 行をプロトコル違反として切断する。PC も 0.8.0 にするか、タップ操作をオフにする
+- PC 側の Linux 対応を拡張:
+  - Wayland は niri / Hyprland に加えて sway、X11 は maim で取得する。
+    取得できない Wayland セッション（GNOME / KDE Plasma）は理由を表示して停止する
+  - 出力検出は niri msg / hyprctl / swaymsg / xrandr。インストーラと GUI の診断を
+    ディストリビューションごとのパッケージ名に対応させる
+  - `foxpen_watch.py` は systemd の空環境から Wayland / X11 のセッション環境を拾う
+- `install-deps.sh`（apt / dnf / pacman / zypper）、`bootstrap.sh`（curl で取得して導入）、
+  AppImage インストーラ（`scripts/build-appimage.sh` と `packaging/appimage/`）を追加
+- GitHub Actions の macOS で IPA、Linux で AppImage をビルドし、同じ Release に添付する
+- テストは 87 件。X11 / sway の出力検出と取得コマンド、仮想キーボード、
+  curl / AppImage の補助スクリプトを含む
+- Wi-Fi は実装していない。現行プロトコルは認証・暗号化のない平文の TCP なので、
+  TLS・ペアリング・操作の認証と帯域/遅延の実測が揃うまで LAN に広げない
+
 ## 0.7.1 — 2026-12-28
 
 **PC GUI の接続開始を手動にし、iPad アプリを 0.7.1（build 13）として再ビルドした。**

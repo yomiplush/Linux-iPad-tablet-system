@@ -15,7 +15,7 @@ for arg in "$@"; do
 done
 
 if $needs_uinput && [[ ! -w /dev/uinput ]]; then
-    command -v setfacl >/dev/null || { echo "acl が必要です: sudo pacman -S acl" >&2; exit 1; }
+    command -v setfacl >/dev/null || { echo "acl パッケージ（setfacl）が必要です" >&2; exit 1; }
     sudo modprobe uinput
     if [[ ! -w /dev/uinput ]]; then
         uid=$(id -u)

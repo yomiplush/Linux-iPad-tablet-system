@@ -1,28 +1,110 @@
-# FoxPen USB 0.7.1 ｜ Omarchy と M2 iPad Pro の液タブ
+# FoxPen USB 0.8.0 ｜ Linux と M2 iPad Pro の液タブ
 
 詳細な通信仕様、検証項目と改良計画は [設計書.md](設計書.md)、版ごとの変更は [CHANGELOG.md](CHANGELOG.md) を参照。
 
-PC の 1 画面を USB-C 経由で iPad にミラー表示し、Apple Pencil の座標と筆圧を PC の仮想ペンとして返す。PC のマウスカーソルもミラー画像に含む。Wi-Fi（LAN）、拡張（2 台目の出力）、回転は 0.5 で試作し、0.6 で削除した。いまは USB のミラー専用。対象機はThinkPad X13 Gen 1（Ryzen 5 PRO 4650U、Radeon Vega、1920×1080、拡大率1）で、Omarchy標準のniriを使う。外部モニターを外し、作業を保存し、通知や個人情報を閉じる。iPadOS 17以降、Apple Pencil 第2世代、データ通信対応USB-Cケーブルを想定。PC側はメニューから起動する GUI もある（[GUI](#guiメニューから起動)）。Linux側のロジックはテスト済み（68件）。Xcodeのビルドは成功した（0.7.1 build 13）。iPad実機での起動と動作は未検証。
+PC の 1 画面を USB-C 経由で iPad にミラー表示し、Apple Pencil の座標と筆圧を PC の仮想ペンとして返す。PC のマウスカーソルもミラー画像に含む。0.8.0 では、iPad 側にピンチズーム・2本指パン・2本指タップ（元に戻す）・3本指タップ（やり直し）と、ドラッグできる設定ボタンを追加した。PC は X11（maim）と Wayland の niri / Hyprland / sway（grim）に対応し、curl と AppImage で導入できる。
+
+Wi-Fi（LAN）、拡張（2 台目の出力）、回転は 0.5 で試作し、0.6 で削除した。Wi-Fi は現行プロトコルが平文のため、暗号化とペアリングで品質と秘密保持を担保できるまで実装しない。いまは USB のミラー専用。対象機は ThinkPad X13 Gen 1（Ryzen 5 PRO 4650U、Radeon Vega、1920×1080、拡大率 1）で、Omarchy 標準の niri を使う。外部モニターを外し、作業を保存し、通知や個人情報を閉じる。iPadOS 17 以降、Apple Pencil 第2世代、データ通信対応 USB-C ケーブルを想定。PC 側はメニューから起動する GUI もある（[GUI](#guiメニューから起動)）。Linux 側のロジックはテスト済み（87件）。Xcode のビルドは成功した（0.8.0 build 14）。0.8.0 のタッチ操作は iPad 実機で未確認。
 
 ## 最初に: iPadOS 27 の Swift Playgrounds で黒いとき
 
 Swift Playgrounds の右側に出る **App Preview** は、iPadOS 27 では「Preview paused」や真っ黒のまま止まることがある（Swift Playgrounds 側の不具合。例: [Swift Playground on iPadOS 27](https://developer.apple.com/forums/thread/848116)）。
 
-FoxPen は **App Preview では使わない**。**再生ボタン（▶）を押して全画面実行**すること。全画面なら動く。右側が黒くても FoxPen の映像待ちではない。全画面で「FoxPen 0.7.1 / USB 待機中」が出れば正常。PC の GUI で「開始」を押して接続されると、「接続」ボタンが出るので1回タップする。
+FoxPen は **App Preview では使わない**。**再生ボタン（▶）を押して全画面実行**すること。全画面なら動く。右側が黒くても FoxPen の映像待ちではない。全画面で「FoxPen 0.8.0 / USB 待機中」が出れば正常。PC の GUI で「開始」を押して接続されると、「接続」ボタンが出るので1回タップする。
 
-**0.7.0 build 11 は認証コードの型エラーでコンパイルできなかった。**「FoxPen Crashed / Build failed」が出る場合は build 13 を入れ直す。Swift Playgrounds のウィンドウを全部閉じて iPad を再起動し、FoxPen のプロジェクトを1つだけ開いて ▶ を押す。黒画面が続く場合も同じで、直らなければサイドロード用 IPA を使う。
+**0.7.0 build 11 は認証コードの型エラーでコンパイルできなかった。**「FoxPen Crashed / Build failed」が出る場合は build 14 を入れ直す。Swift Playgrounds のウィンドウを全部閉じて iPad を再起動し、FoxPen のプロジェクトを1つだけ開いて ▶ を押す。黒画面が続く場合も同じで、直らなければサイドロード用 IPA を使う。
 
 ## サイドロード用の IPA
 
 Swift Playgrounds を経由せずに起動したい場合は、GitHub Releases の符号なし IPA を使う。Swift Playgrounds 4.7 のビルド失敗や黒画面を避けられる。
 
-- [FoxPen 0.7.1（build 13）の符号なし IPA](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/tag/v0.7.1)
+- [FoxPen 0.8.0（build 14）の符号なし IPA](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/tag/v0.8.0)
 - AltStore / SideStore / Sideloadly などで、Apple ID で署名してインストールする。IPA は署名されていないので、そのままでは入らない。無料の Apple ID 署名は一定期間で切れる
-- PC 側は `git pull` して `bash install.sh` を実行する
+- PC 側は `curl` で入れる（下記）か、`git pull` して `bash install.sh` を実行する
 - iPad で FoxPen を開き、PC の GUI で「開始」を押してから、iPad の「接続」を1回タップする
-- IPA を作り直すときは GitHub の Actions →「iOS unsigned IPA」→ Run workflow。`publish_release` を有効にすると Release の IPA と sha256 が更新される。macOS ランナーは無料枠を消費する
+- IPA を作り直すときは GitHub の Actions →「リリースビルド（IPA / AppImage）」→ Run workflow。`publish_release` を有効にすると Release の IPA、AppImage、それぞれの sha256 が更新される。macOS ランナーは無料枠を消費する
 
-実機での映像と筆圧の確認はまだ。
+0.8.0 のタッチ操作（ピンチ、2本指/3本指タップ）と設定シートは実機未確認。
+
+## curl で Linux PC に導入
+
+`git clone` せずに、公開リポジトリから取得してインストールできます。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/yomiplush/Linux-iPad-tablet-system/main/bootstrap.sh | bash
+```
+
+取得したアーカイブで依存関係を確認し、足りなければ sudo で入れるか尋ねます。そのあと `install.sh` がユーザー領域（`~/.local/share/foxpen`）へ導入します。PC 側はビルド不要です。
+
+- 版を固定する: `curl -fsSL https://raw.githubusercontent.com/yomiplush/Linux-iPad-tablet-system/main/bootstrap.sh | FOXPEN_REF=v0.8.0 bash`
+- 確認なしで依存も入れる（非対話向け）: `curl -fsSL https://raw.githubusercontent.com/yomiplush/Linux-iPad-tablet-system/main/bootstrap.sh | FOXPEN_INSTALL_DEPS=1 bash`
+- 取得先を変える場合は `FOXPEN_REPO` と `FOXPEN_REF`。詳しくは `bash bootstrap.sh --help`
+
+## AppImage（自動展開・インストール）
+
+[Release v0.8.0](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/tag/v0.8.0) の `FoxPen-USB-0.8.0-x86_64.AppImage` は、FoxPen の導入スクリプトを束ねたインストーラ AppImage です。アプリ本体を FUSE 上で動かす形式ではなく、起動すると依存を確認し、`~/.local/share/foxpen` へ展開してデスクトップエントリとユーザーサービスを登録します。
+
+```bash
+chmod +x FoxPen-USB-0.8.0-x86_64.AppImage
+./FoxPen-USB-0.8.0-x86_64.AppImage
+```
+
+- 依存が足りない場合は端末で sudo インストールするか尋ねます。確認なしで入れるなら `FOXPEN_INSTALL_DEPS=1 ./FoxPen-USB-0.8.0-x86_64.AppImage`
+- 依存だけ確認: `./FoxPen-USB-0.8.0-x86_64.AppImage --check`。インストールコマンドの表示: `--print-deps`
+- インストール後に GUI を起動: `FOXPEN_APPIMAGE_LAUNCH=1 ./FoxPen-USB-0.8.0-x86_64.AppImage`
+- FUSE が無い環境: `APPIMAGE_EXTRACT_AND_RUN=1 ./FoxPen-USB-0.8.0-x86_64.AppImage`
+- Release の `.sha256` でファイルを確認できる。アーキテクチャは x86_64 のみ
+
+この AppImage は GitHub Actions の Linux ランナーで `scripts/build-appimage.sh` からビルドする。自分で作るときは `appimagetool` を用意して `APPIMAGETOOL=/path/to/appimagetool bash scripts/build-appimage.sh`。
+
+## 対応する Linux デスクトップ
+
+| セッション | 出力検出 | 画像取得 | 備考 |
+|---|---|---|---|
+| X11（GNOME / KDE / Xfce などの X11 セッション） | `xrandr` | `maim` | カーソル込み。`--scale` は使えないため原寸 |
+| Wayland niri | `niri msg --json outputs` | `grim` | カーソル込み |
+| Wayland Hyprland | `hyprctl -j monitors` | `grim` | カーソル込み |
+| Wayland sway | `swaymsg -t get_outputs -r` | `grim` | カーソル込み |
+| Wayland GNOME / KDE Plasma | — | — | 未対応。ログイン時に X11 セッションを選ぶか、対応コンポジタで使う |
+
+GNOME / KDE の Wayland では「この Wayland セッションは未対応です」と案内して停止します。Wayland の画面取得はコンポジタごとに仕組みが違うため、確実な取得手段が用意できるまで対応を限定しています。X11 では `maim` を使うため、GNOME / KDE でも X11 セッションなら使えます。
+
+パッケージを一括確認・導入するには:
+
+```bash
+bash install-deps.sh --check
+bash install-deps.sh --install
+bash install-deps.sh --print
+```
+
+`install-deps.sh` が使うパッケージ名は次のとおりです。Ubuntu 24.04 では apt のパッケージ取得と Xvfb + maim の実取得を確認済みです。Fedora / Arch / openSUSE は 2026-12 時点のパッケージ情報で名前を確認しましたが、各ディストリビューションでの実機導入は未確認です。
+
+```bash
+# Debian / Ubuntu
+sudo apt-get install -y python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 python3-evdev grim maim \
+  libusbmuxd-tools libimobiledevice-utils usbmuxd acl x11-xserver-utils
+# Fedora
+sudo dnf install -y python3-gobject gtk4 libadwaita python3-evdev grim maim \
+  libusbmuxd-utils libimobiledevice-utils usbmuxd acl polkit xrandr
+# Arch Linux
+sudo pacman -S --needed python-gobject gtk4 libadwaita python-evdev grim maim \
+  libusbmuxd libimobiledevice usbmuxd acl polkit xorg-xrandr
+# openSUSE
+sudo zypper --non-interactive install python3-gobject typelib-1_0-Gtk-4_0 \
+  typelib-1_0-Adw-1 python3-evdev grim maim libusbmuxd-tools imobiledevice-tools \
+  usbmuxd acl polkit xrandr
+```
+
+## 0.8.0 の変更
+
+- **iPad アプリ 0.8.0（build 14）**。画面下にドラッグできる丸い設定ボタンを追加し、タップで設定シートを開く。ピンチで iPad の表示だけを拡大・縮小（1〜5倍）、2本指ドラッグで拡大中の表示を移動する。Apple Pencil の座標は表示の拡大・移動を打ち消して PC に送るので、PC 側の画面は変わらない
+- **2本指タップで元に戻す（Ctrl+Z）、3本指タップでやり直す（Ctrl+Shift+Z）**。PC 側に仮想キーボードを追加し、iPad から届く `K undo` / `K redo` をキー入力に変換する。Krita などのショートカットとして使うには、ショートカットを受け取るアプリを PC の前面に置く。設定でそれぞれ無効にできる
+- **設定シート**で表示倍率、ピンチの有効・無効、画像補間、2本指/3本指タップ、フローティングボタンの不透明度と位置、接続状態、版を確認できる。設定は iPad 内に保存される
+- **PC 側の Linux 対応を拡張**。Wayland の niri / Hyprland に加えて sway と X11（maim）を追加し、インストーラと診断をディストリビューションごとのパッケージ名に対応させた。GNOME / KDE の Wayland は未対応
+- **curl セットアップと AppImage インストーラ**を追加。GitHub Actions で AppImage をビルドし、IPA と同じ Release に添付する
+- **テストは 87 件**。タッチショートカット、仮想キーボード、X11 / sway の出力検出、curl と AppImage の補助スクリプトを含む
+- **互換性**: 0.8.0 の iPad アプリは古い PC の 0.7.1 以前でも画面転送はできるが、古い PC は `K undo` / `K redo` を解釈できない。2本指/3本指タップをすると接続が切れるので、PC も 0.8.0 にするか、設定でタップ操作をオフにする。逆に PC だけ 0.8.0 にしても旧 iPad アプリは今までどおり使える
+- **Wi-Fi は実装していない**。現在の画面転送と入力は認証・暗号化のない平文の TCP であり、LAN にそのまま広げると画面と入力を盗み見られる。Wi-Fi を追加するには TLS、端末ペアリング、操作の認証に加えて、帯域と遅延の実測が必要。品質と秘密保持を担保できるまで追加しない
 
 ## 0.7.1 の変更
 
@@ -62,7 +144,7 @@ cd ~/Projects/Linux-iPad-tablet-system
 bash install.sh
 ```
 
-`install.sh` はホームの下だけを書き換え、sudo を使わない（消すときは `bash install.sh --uninstall`）。入るものは次の5つ。
+`install.sh` はホームの下だけを書き換え、sudo を使わない（消すときは `bash install.sh --uninstall`）。システムパッケージは上の `install-deps.sh` で別に確認する。入るものは次の5つ。
 
 - `~/.local/share/foxpen/` に `foxpen.py`、`foxpen_gui.py`、`foxpen_ui.py`、`foxpen_watch.py`
 - 仮想ペン用の python-evdev を `uv` で `~/.local/share/foxpen/venv` に。system の Python に既にあればそれを使う
@@ -86,15 +168,33 @@ bash install.sh
 
 `/dev/uinput` に書けない環境では窓の上に案内が出る。「権限を準備」で pkexec の認証から一時 ACL を足せる。表示なしの検査は `python3 ~/.local/share/foxpen/foxpen_gui.py --self-test`。
 
+## 指の操作と設定
+
+0.8.0 の iPad アプリでは、Apple Pencil を描画に、指を表示操作とショートカットに使う。指の接触そのものはペンとして PC に送らない。
+
+| 操作 | 動き |
+|---|---|
+| 2本指ピンチ | iPad の表示だけを拡大・縮小（1〜5倍）。PC の画面と Krita のキャンバスは変わらない |
+| 2本指ドラッグ | 拡大中の表示を移動する |
+| 2本指タップ | PC の Ctrl+Z（元に戻す） |
+| 3本指タップ | PC の Ctrl+Shift+Z（やり直す） |
+
+- タップは最初の指から最後の指が離れるまで 0.7 秒未満、移動が 8 ポイント以下のときだけ送る。4本以上の指や長押しは使わない
+- 2本指/3本指タップは PC 側 FoxPen 0.8.0 の仮想キーボードでキー入力になる。Krita などショートカットを受け取るアプリを PC の前面に置く。PC を 0.7.1 以前のままにするとタップ時の `K undo` / `K redo` を解釈できず接続が切れるので、PC 側も更新する
+- 表示を拡大・移動しても、Apple Pencil の位置はその変形を打ち消して PC に送る。拡大率 5 倍で描いても、PC 側には同じキャンバス位置として届く
+- 画面左下の丸い歯車ボタンをタップすると設定シートが開く。ボタンはドラッグで移動でき、位置と不透明度は再起動後も保たれる。設定シートから位置を左下へ戻せる
+- 設定シートで変えられるもの: 表示倍率、ピンチ操作の有効/無効、画像の補間、2本指タップ（元に戻す）と3本指タップ（やり直し）の有効/無効、フローティングボタンの不透明度、接続状態と版。画面を移動したときは「表示をリセット」、設定はすべて実機内の AppStorage に保存する
+- 設定シートの完了を押しても接続は切れない。設定変更は次の操作から反映される
+
 ## iPad
-1. Apple の Swift Playgrounds を用意。ファイルアプリで ZIP を展開し、FoxPen フォルダ内の FoxPen.swiftpm を Swift Playgrounds で開く（build 13 を使う）。iPad を横向きにする。
-2. **右側の App Preview ではなく、再生ボタン（▶）を押して全画面実行する。** App Preview は iPadOS 27 では黒いままや「Preview paused」で止まることがある。FoxPen 0.7.1 の全画面に「USB 待機中」と出れば待受は生きている。「Build failed」や黒画面が続くときは build 13 を入れ直し、Swift Playgrounds を完全終了して iPad を再起動する。直らなければ上の IPA を使う。
+1. Apple の Swift Playgrounds を用意。ファイルアプリで ZIP を展開し、FoxPen フォルダ内の FoxPen.swiftpm を Swift Playgrounds で開く（build 14 を使う）。iPad を横向きにする。
+2. **右側の App Preview ではなく、再生ボタン（▶）を押して全画面実行する。** App Preview は iPadOS 27 では黒いままや「Preview paused」で止まることがある。FoxPen 0.8.0 の全画面に「USB 待機中」と出れば待受は生きている。「Build failed」や黒画面が続くときは build 14 を入れ直し、Swift Playgrounds を完全終了して iPad を再起動する。直らなければ上の IPA を使う。
 3. PC から接続されると「**PC から接続されました**」と「**接続**」ボタンが出る。**1回タップ**すると転送が始まる。App Preview はタップできないので選ばれない。
 4. プロジェクト形式やアイコン指定で開けない場合は「新規 App」を作成し、自動生成された Swift ファイルの中身を全て消す。下記 FoxPen.txt の全文を1ファイルに貼り付けて、同じく ▶ で全画面実行する。@main は1つだけ残す。
 5. 「USB 待機中」が表示されたら PC と USB-C で直接接続。ロック解除し、自分の PC だけを信頼する。Wi-Fi やテザリング設定は不要。つなぐと PC の GUI が自動で立ち上がる。GUI の「開始」を押してから、iPad で「接続」をタップすると転送が始まる。
-6. 旧 iPad アプリ 0.6.0 のままなら「接続」ボタンは出ない。PC の6桁の行に、iPad に表示された番号を入力する（互換）。新しい 0.7.1 への更新を勧める。
+6. 旧 iPad アプリ 0.6.0 のままなら「接続」ボタンは出ない。PC の6桁の行に、iPad に表示された番号を入力する（互換）。新しい 0.8.0 への更新を勧める。指の操作を使うには 0.8.0 が必要。
 
-## Omarchy
+## 手動で使う（Omarchy / Arch の例）
 
 ZIP展開後の FoxPen ディレクトリで実行。システムを通常の手順で更新した状態を想定。
 
@@ -105,6 +205,8 @@ idevicepair pair
 bash run.sh --check      # 依存・出力・接続台数・uinput を確認
 bash run.sh --probe      # 仮想ペンなしで筆圧を確認
 ```
+
+Arch 以外では `bash install-deps.sh --check` / `--install` を使う。X11 では `grim` の代わりに `maim` と `xorg-xrandr`、sway では `swaymsg` が必要。Wayland の GNOME / KDE は未対応なので、X11 セッションを選ぶ。
 
 iPad 側に「USB 待機中」とポート番号が出ていることを確かめる。PC は 49321 番から 10 個の範囲で待受を探す。新アプリは iPad の「接続」をタップ、旧アプリは iPad の6桁を PC に入力すると、画面全体を送信する。番号 / AUTH は接続先の確認用で、暗号化や相互認証は実装していない。信頼できる端末だけで使う。iPadに表示されたPC画面上で弱く、続いて強く線を引く。PC端末の4列は X、Y、筆圧、接触。3列目が力に応じて変化し、離すと末尾2列が 0 0 なら入力経路は正常。4095は変換先の最大値。ハードウェアの実効分解能を示す値ではない。
 
@@ -126,18 +228,18 @@ bash run.sh
 | `--check` | 無効 | 依存と環境を検査して終了する。読み取りのみ |
 | `--auto` | 無効 | 待受が無くても待ち、切断後も自動で再接続する（GUI が使う） |
 | `--fps` | 24 | 送信の上限（1〜60） |
-| `--scale` | 1.0 | 取得時の縮小率（0.25〜1.0）。1080pなら0.75で帯域と遅延が下がる |
+| `--scale` | 1.0 | 取得時の縮小率（0.25〜1.0）。1080pなら0.75で帯域と遅延が下がる。X11（maim）では原寸のまま |
 | `--output` | 自動 | キャプチャする出力名。既定は有効な出力を1台だけ選ぶ。2台あるときは iPad に送る1台を指定する |
 | `--quality` | 80 | JPEGの品質（1〜100）。下げると遅延と帯域が減る |
 | `--gamma` | 1.0 | 筆圧のカーブ（0.2〜4.0） |
 | `--ack-timeout` | 4秒 | 受信確認を待つ時間 |
 | `--write-timeout` | 2秒 | 1枚を書き切る期限 |
-| `--capture-timeout` | 3秒 | grim 1回の期限 |
+| `--capture-timeout` | 3秒 | 画面取得1回の期限（grim / maim） |
 | `--stats` | 無効 | 5秒ごとに fps、取得、受信確認の時間を表示する |
 | `--port` | 49321 | 待受ポートの開始番号。iPad はここから最大10個（49321〜49330）を順に使う |
 | `--list-outputs` | — | 出力の一覧を出して終了する |
 
-`--stats` は終了時に p50 と p95 も出す。「取得」は grim の実行時間、「受信確認」は送信から `OK` が届くまでで、ペン先から線までの遅延はこの2つにiPad側の描画時間を足したもの。まずこの2つを分けて記録する。
+`--stats` は終了時に p50 と p95 も出す。「取得」は画面取得コマンドの実行時間、「受信確認」は送信から `OK` が届くまでで、ペン先から線までの遅延はこの2つにiPad側の描画時間を足したもの。まずこの2つを分けて記録する。
 
 対象機（1080p・Radeon Vega）では、まず既定値で `--stats` を取る。24fpsに届かない、または受信確認が40msを超える場合は `--scale 0.75`（1440×810で送る）か `--quality 65` を試す。`--scale` を変えても、iPadは受け取った画像の寸法で座標を正規化するためペンの対応は変わらない。比較は同じ操作で行い、数値は設計書6の表に残す。
 
@@ -152,22 +254,27 @@ bash run.sh
 | `packet` | 不正な行を受信した（範囲外、非有限値、長すぎる行） |
 | `ack` | 受信確認が来ない。iPad側の停止か描画待ちを疑う |
 | `write` | 送信が詰まった。iPadが読み取っていない |
-| `capture` | grim が失敗した。単独で `grim -t jpeg - > /dev/null` を試す |
+| `capture` | 画面取得が失敗した。`--check` を見て、Wayland なら `grim -t jpeg - > /dev/null`、X11 なら `maim -q -f jpg` を試す |
 | `peer` | inetcat が終了した。USBかusbmuxdを疑う |
 
 ## 切り分け
-- 「FoxPen Crashed / Build failed」と出るときは、0.7.0 build 11 の認証コード型エラーだった。build 13 を使い、Swift Playgrounds のウィンドウを全部閉じて iPad を再起動し、FoxPen のプロジェクトを1つだけ開いて ▶ を押す。直らなければサイドロード用 IPA にする。
-- iPad の右側が真っ黒、「Preview paused」のときは App Preview を見ている。**▶ を押して全画面実行**する。全画面でも黒い場合は、build 13 の zip を入れ直して iPad を再起動し、もう一度 ▶ を押す。それでも駄目ならサイドロード用 IPA にする。
+- 「FoxPen Crashed / Build failed」と出るときは、0.7.0 build 11 の認証コード型エラーだった。build 14 を使い、Swift Playgrounds のウィンドウを全部閉じて iPad を再起動し、FoxPen のプロジェクトを1つだけ開いて ▶ を押す。直らなければサイドロード用 IPA にする。
+- iPad の右側が真っ黒、「Preview paused」のときは App Preview を見ている。**▶ を押して全画面実行**する。全画面でも黒い場合は、build 14 の zip を入れ直して iPad を再起動し、もう一度 ▶ を押す。それでも駄目ならサイドロード用 IPA にする。
 - 「PC から接続されました」や「接続」ボタンが出ない場合は、PC の GUI で「開始」を押したか、iPad で **▶ 全画面実行**しているかを確認。PC は待っているので、画面が出たら1回タップする。
-- 旧 iPad アプリ 0.6.0 のままなら「接続」ボタンは出ない。PC の6桁欄に、iPad に出た番号を入力する。0.7.1 に更新するとタップ認証になる。
+- 旧 iPad アプリ 0.6.0 のままなら「接続」ボタンは出ない。PC の6桁欄に、iPad に出た番号を入力する。0.8.0 に更新するとタップ認証になる。
 - idevice_id に出ない場合はケーブル、ロック解除、usbmuxdの状態を確認。複数台のiOS端末接続は避ける。
 - 2 回目に待機のままになるときは、PC の GUI で「開始」を押したか確認する。開始後は PC が全待受を調べる。新アプリなら全画面の「接続」をタップ、旧アプリなら画面の6桁を入力する。App Preview が裏で待受を張っていても、画面に見えている方で選ばれる。
-- 映像が出なければ grim -t jpeg - > /dev/null を試す。niriはwlr-screencopyに対応しているので、失敗する場合はniriセッションの外で実行していないか確認する。
+- 映像が出ないときは `bash install-deps.sh --check` と `bash run.sh --check` を見る。Wayland（niri / Hyprland / sway）は `grim -t jpeg - > /dev/null`、X11 は `maim -q -f jpg` を単体で試す。GNOME / KDE の Wayland では「この Wayland セッションは未対応です」と出るので、X11 セッションで起動する。
+- 2本指/3本指タップが効かないときは、iPad アプリが 0.8.0 で、PC が 0.8.0、映像の接続が始まっていること、Krita など対象アプリが PC の前面にあることを確認する。設定シートでタップ操作が有効かも確認する。PC が古いままだと K 行で接続が切れる。
 - 筆圧が一定ならPencilの型番を確認。USB-C充電端子付きのApple Pencilは筆圧非対応。probeで値が変わる場合は sudo libinput list-devices でFoxPen USB Tabletの分類を確認。ズレる場合は画面の回転や追加出力、`niri msg --json outputs` の内容と `--output` を確認。
 - 接続を開始したあと通信が切れたら自動再接続する。新アプリは「接続」をもう1回、旧アプリは新しい6桁を入力する。何度も失敗するときは両側を再起動する。Pythonの単体テストは python3 -B -m unittest -v で実行。
 
 ## 実装範囲
 
-grimでJPEGを毎回取得し、inetcat / usbmuxd 経由でiPadのループバック待受に送信。4バイトのビッグエンディアン長とJPEG本体を送る。PC のマウスカーソルは `grim -c` で画像に含める。受信確認後に次のフレームを送り、古い映像の蓄積を抑える。iPad は接続ごとに6桁の乱数を生成し、`FOX2` で PC に渡す。利用者が「接続」をタップすると `AUTH` を返し、PC は `AUTH` を返した待受だけを使う。旧アプリは `FOX1` の6桁を PC に入力する。PC は全待受を列挙し、切断後は自動で再接続する。GUI は USB 接続を検出すると自動で開くが、「開始」を押すまで接続しない。閉じていれば `foxpen-watch.service` が起動する。24fpsは上限目標。実際の遅延は未計測。ペンは逆方向に P x y pressure contact を改行区切りで送り、python-evdevでuinputに出力。指は無視。0.6 では Wi-Fi、拡張（2 台目の出力）、回転を削除した。傾き、ホバー、ピンチ操作は未実装。0.7 は iPad アプリを更新しないとタップ認証は使えないが、0.6.0 のままで6桁入力の互換は残る。
+Wayland（niri / Hyprland / sway）は `grim`、X11 は `maim` で JPEG を毎回取得し、inetcat / usbmuxd 経由で iPad のループバック待受に送信する。4バイトのビッグエンディアン長と JPEG 本体を送る。PC のマウスカーソルは `grim -c` と `maim` の既定で画像に含める。X11 では `--scale` を使わず原寸で送る。受信確認後に次のフレームを送り、古い映像の蓄積を抑える。
 
-参照先 [libusbmuxd](https://github.com/libimobiledevice/libusbmuxd) / [grim](https://man.archlinux.org/man/grim.1.en) / [python-evdev](https://python-evdev.readthedocs.io/) / [Swift Playgrounds](https://developer.apple.com/swift-playgrounds/)
+iPad は接続ごとに6桁の乱数を生成し、`FOX2` で PC に渡す。利用者が「接続」をタップすると `AUTH` を返し、PC は `AUTH` を返した待受だけを使う。旧アプリは `FOX1` の6桁を PC に入力する。PC は全待受を列挙し、切断後は自動で再接続する。GUI は USB 接続を検出すると自動で開くが、「開始」を押すまで接続しない。閉じていれば `foxpen-watch.service` が起動する。24fps は上限目標で、実際の遅延は未計測。
+
+ペンは逆方向に `P x y pressure contact` を改行区切りで送り、python-evdev で uinput に出力する。iPad のピンチ/パンは iPad 内の表示だけを変え、Pencil の座標は変形を打ち消して送る。指の接触そのものは P にせず、2本指/3本指タップは `K undo` / `K redo` を送る。PC は仮想キーボードで Ctrl+Z / Ctrl+Shift+Z を入力する。0.6 では Wi-Fi、拡張（2 台目の出力）、回転を削除した。傾き、ホバーは未実装。Wi-Fi は現行の平文プロトコルでは安全と品質を担保できないため実装していない。
+
+参照先 [libusbmuxd](https://github.com/libimobiledevice/libusbmuxd) / [grim](https://man.archlinux.org/man/grim.1.en) / [maim](https://github.com/naelstrof/maim) / [swaymsg](https://man.archlinux.org/man/swaymsg.1.en) / [python-evdev](https://python-evdev.readthedocs.io/) / [Swift Playgrounds](https://developer.apple.com/swift-playgrounds/)

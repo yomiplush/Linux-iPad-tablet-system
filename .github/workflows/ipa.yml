@@ -1,4 +1,4 @@
-name: iOS unsigned IPA
+name: リリースビルド（IPA / AppImage）
 
 # Swift Playgrounds を使わずに起動できる符号なし .ipa を作る。
 # macOS ランナーは無料枠の消費が大きいので、手動実行と版タグだけで回す。
@@ -16,7 +16,7 @@ on:
           - macos-15-intel
           - macos-26-intel
       publish_release:
-        description: "成功後にGitHub Releaseへ.ipaとsha256をアップロードする"
+        description: "成功後にGitHub ReleaseへIPA・AppImageとsha256をアップロードする"
         type: boolean
         default: true
   push:
@@ -177,4 +177,84 @@ jobs:
             echo "- Version: ${{ steps.version.outputs.version }} (${{ steps.version.outputs.build }})"
             echo "- File: ${{ steps.package.outputs.ipa }}"
             echo "- Sideload 側で Apple ID による署名を行う（この IPA は符号なし）"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  appimage:
+    name: Build Linux AppImage installer
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Read app version
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/.*displayVersion: "\([0-9][0-9.]*\)".*/\1/p' \
+            FoxPen.swiftpm/Package.swift | head -1)
+          if [ -z "$version" ]; then
+            echo "::error::Package.swift から版を読めませんでした" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "FoxPen USB ${version}"
+
+      - name: Install appimagetool
+        env:
+          APPIMAGETOOL_VERSION: "1.9.1"
+          APPIMAGETOOL_SHA256: "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/appimagetool"
+          mkdir -p "$dir"
+          curl -fsSL -o "$dir/appimagetool" \
+            "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage"
+          echo "${APPIMAGETOOL_SHA256}  $dir/appimagetool" | sha256sum -c -
+          chmod +x "$dir/appimagetool"
+          echo "$dir" >> "$GITHUB_PATH"
+
+      - name: Build AppImage installer
+        run: bash scripts/build-appimage.sh
+
+      - name: Upload AppImage installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: FoxPen-USB-${{ steps.version.outputs.version }}-AppImage
+          path: |
+            dist/FoxPen-USB-*.AppImage
+            dist/FoxPen-USB-*.AppImage.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish AppImage to release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            tag="$GITHUB_REF_NAME"
+            if [ "$tag" != "v$VERSION" ]; then
+              echo "::error::タグ $tag と Package.swift の版 $VERSION が一致しません" >&2
+              exit 1
+            fi
+          else
+            tag="v$VERSION"
+          fi
+          gh release upload "$tag" \
+            dist/FoxPen-USB-*.AppImage dist/FoxPen-USB-*.AppImage.sha256 \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
+
+      - name: Summary
+        run: |
+          {
+            echo "### FoxPen Linux AppImage installer"
+            echo
+            echo "- Version: ${{ steps.version.outputs.version }}"
+            echo "- File: FoxPen-USB-${{ steps.version.outputs.version }}-x86_64.AppImage"
+            echo "- 実行するとユーザー領域へ展開し、メニューとユーザーサービスを登録する"
           } >> "$GITHUB_STEP_SUMMARY"

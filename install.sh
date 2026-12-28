@@ -44,7 +44,11 @@ esac
 
 command -v "$python" >/dev/null || { echo "python3 が見つかりません" >&2; exit 1; }
 if ! "$python" -c 'import gi; gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")' 2>/dev/null; then
-    echo "GTK4 と libadwaita の Python バインディングが要ります: sudo pacman -S python-gobject gtk4 libadwaita" >&2
+    echo "GTK4 と libadwaita の Python バインディングが要ります。" >&2
+    echo "Debian/Ubuntu: sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1" >&2
+    echo "Fedora:         sudo dnf install python3-gobject gtk4 libadwaita" >&2
+    echo "Arch:           sudo pacman -S python-gobject gtk4 libadwaita" >&2
+    echo "openSUSE:       sudo zypper install python3-gobject typelib-1_0-Gtk-4_0 typelib-1_0-Adw-1" >&2
     exit 1
 fi
 
@@ -65,7 +69,7 @@ elif command -v uv >/dev/null; then
     uv pip install --quiet --python "$app/venv/bin/python" evdev
     backend=$app/venv/bin/python
 else
-    echo "python-evdev がありません。probe だけ動きます: sudo pacman -S python-evdev" >&2
+    echo "python-evdev がありません。probe だけ動きます（各ディストリの python3-evdev を入れる）" >&2
 fi
 printf '%s\n' "$backend" > "$app/backend-python"
 
