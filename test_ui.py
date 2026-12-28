@@ -58,10 +58,13 @@ class OptionTests(unittest.TestCase):
     def test_unknown_keys_are_dropped(self):
         os.makedirs(os.path.dirname(self.path))
         with open(self.path, 'w', encoding='utf-8') as handle:
-            json.dump({'fps': 12, 'nonsense': 1}, handle)
+            json.dump({'fps': 12, 'nonsense': 1, 'transport': 'wifi',
+                       'host': '192.168.2.23', 'mode': 'extend', 'rotation': '90'},
+                      handle)
         loaded = ui.load_options(self.path)
         self.assertEqual(loaded['fps'], 12)
-        self.assertNotIn('nonsense', loaded)
+        for key in ('nonsense', 'transport', 'host', 'mode', 'rotation'):
+            self.assertNotIn(key, loaded)
 
 
 class CommandTests(unittest.TestCase):
@@ -75,15 +78,10 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(args[args.index('--port') + 1], '49321')
         self.assertEqual(args[args.index('--scale') + 1], '1')
 
-    def test_wifi(self):
-        args = ui.command('python3', 'foxpen.py', dict(ui.DEFAULTS, transport='wifi', host='192.168.2.23'))
-        self.assertEqual(args[args.index('--transport') + 1], 'wifi')
-        self.assertEqual(args[args.index('--host') + 1], '192.168.2.23')
-
-    def test_usb_has_no_host(self):
+    def test_removed_options_are_not_passed(self):
         args = ui.command('python3', 'foxpen.py', ui.DEFAULTS)
-        self.assertNotIn('--transport', args)
-        self.assertNotIn('--host', args)
+        for option in ('--transport', '--host', '--mode', '--rotation'):
+            self.assertNotIn(option, args)
 
     def test_probe_and_scale(self):
         args = ui.command('python3', 'foxpen.py', dict(ui.DEFAULTS, probe=True, scale=0.75, fps=12))

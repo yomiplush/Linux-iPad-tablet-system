@@ -11,7 +11,6 @@ import sys
 import threading
 
 DEFAULTS = {'probe': False, 'fps': 24, 'quality': 80, 'scale': 1.0,
-            'transport': 'usb', 'host': '', 'mode': 'mirror', 'rotation': 'auto',
             'port': 49321}
 
 
@@ -32,17 +31,10 @@ def load_options(path=None):
         for key in DEFAULTS:
             if key in saved:
                 options[key] = saved[key]
-    if options['transport'] not in ('usb', 'wifi'):
-        options['transport'] = 'usb'
-    if options['mode'] not in ('mirror', 'extend'):
-        options['mode'] = 'mirror'
-    if options['rotation'] not in ('auto', '0', '90', '180', '270'):
-        options['rotation'] = 'auto'
     try:
         options['port'] = int(options.get('port', 49321))
     except (TypeError, ValueError):
         options['port'] = 49321
-    options['host'] = str(options.get('host') or '')
     return options
 
 
@@ -77,11 +69,7 @@ def command(python, script, options):
     args = [python, '-B', script, '--stats']
     if options.get('probe'):
         args.append('--probe')
-    if options.get('transport') == 'wifi':
-        args += ['--transport', 'wifi', '--host', str(options.get('host', ''))]
-    args += ['--mode', str(options.get('mode', 'mirror')),
-             '--rotation', str(options.get('rotation', 'auto')),
-             '--port', str(int(options.get('port', 49321)))]
+    args += ['--port', str(int(options.get('port', 49321)))]
     args += ['--fps', str(int(options.get('fps', 24))),
              '--quality', str(int(options.get('quality', 80))),
              '--scale', f"{float(options.get('scale', 1.0)):g}"]

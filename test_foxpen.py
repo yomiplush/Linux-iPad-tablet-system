@@ -185,6 +185,13 @@ class OptionTests(unittest.TestCase):
             with self.assertRaises(SystemExit, msg=argv), contextlib.redirect_stderr(io.StringIO()):
                 f.options(argv)
 
+    def test_removed_options(self):
+        """Wi-Fi・拡張・回転のオプションは 0.6 で消した。"""
+        for argv in (['--mode', 'extend'], ['--rotation', '90'],
+                     ['--transport', 'wifi'], ['--host', '192.168.2.23']):
+            with self.assertRaises(SystemExit, msg=argv), contextlib.redirect_stderr(io.StringIO()):
+                f.options(argv)
+
 
 class OutputTests(unittest.TestCase):
     """niri と Hyprland の出力情報を同じ形にそろえ、1 台に絞れることを確認する。"""
@@ -239,18 +246,6 @@ class OutputTests(unittest.TestCase):
                 f.monitor()
         self.assertIn('1 台', str(caught.exception))
 
-    def test_extend_picks_second_output(self):
-        with patch.object(f, 'niri_outputs', return_value=self.TWO):
-            chosen = f.monitor(mode='extend')
-        self.assertEqual(chosen['name'], 'HDMI-A-1')
-        self.assertEqual(chosen['layout']['width'], 3200)
-
-    def test_extend_needs_two(self):
-        with patch.object(f, 'niri_outputs', return_value=self.ONE):
-            with self.assertRaises(SystemExit) as caught:
-                f.monitor(mode='extend')
-        self.assertIn('2 台', str(caught.exception))
-
     def test_monitor_rejects_rotation(self):
         with patch.object(f, 'niri_outputs', return_value=[dict(self.ONE[0], rotated=True)]):
             with self.assertRaises(SystemExit) as caught:
@@ -271,7 +266,7 @@ class OutputTests(unittest.TestCase):
 
 
 class MappingTests(unittest.TestCase):
-    """拡張モードでは、出力の矩形へ座標を写す。"""
+    """--output で選んだ出力の矩形へ座標を写す。"""
 
     def test_single_output_is_identity(self):
         screen = {'name': 'eDP-1', 'width': 1920, 'height': 1080, 'x': 0, 'y': 0,
@@ -288,20 +283,6 @@ class MappingTests(unittest.TestCase):
         self.assertEqual(right, 32767)
         self.assertEqual(top, 0)
         self.assertLess(bottom, 32767)  # 800/1080 の高さ
-
-
-class RotationTests(unittest.TestCase):
-    def test_header_keeps_the_length(self):
-        jpeg = bytes.fromhex('ffd80102ffd9')
-        for name, code in f.ROTATIONS.items():
-            header = f.frame(jpeg, code)[:4]
-            self.assertEqual(int.from_bytes(header, 'big') & 0xFFFFFF, len(jpeg), name)
-            self.assertEqual(int.from_bytes(header, 'big') >> 24, code, name)
-
-    def test_auto_is_compatible(self):
-        jpeg = bytes.fromhex('ffd80102ffd9')
-        self.assertEqual(f.frame(jpeg), bytes.fromhex('00000006') + jpeg)
-        self.assertEqual(f.frame(jpeg, 0), f.frame(jpeg))
 
 
 class StatsTests(unittest.TestCase):

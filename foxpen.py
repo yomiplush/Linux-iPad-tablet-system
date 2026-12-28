@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
-"""FoxPen USB 0.2 — PC 側。
+"""FoxPen USB 0.6 — PC 側。
 
-Wayland の出力（niri か Hyprland）を grim で JPEG にし、inetcat / usbmuxd 経由で
-iPad へ送る。iPad から届く P イベントを uinput の仮想ペンへ流す。
+Wayland の出力（niri か Hyprland）を grim で JPEG にし、USB（inetcat / usbmuxd）
+経由で iPad へ送る。iPad から届く P イベントを uinput の仮想ペンへ流す。
+Wi-Fi と拡張（2 台目の出力）、回転は 0.6 で削除した。USB のミラー専用。
 仕様は 設計書.md を参照。
 """
 import argparse
-import ipaddress
 import json
 import os
 import select
 import shutil
-import socket
 import signal
 import struct
 import subprocess as sp
@@ -112,8 +111,8 @@ def layout_of(entries):
     return {'x': left, 'y': top, 'width': right - left, 'height': bottom - top}
 
 
-def monitor(name=None, mode='mirror'):
-    """iPad に送る出力を決める（mirror は 1 台、extend は 2 台目）。"""
+def monitor(name=None):
+    """iPad に送る出力を 1 台決める。拡張は 0.6 で削除した。"""
     for find in (niri_outputs, hyprland_outputs):
         found = find()
         if found is None:
@@ -126,16 +125,11 @@ def monitor(name=None, mode='mirror'):
             if chosen is None:
                 raise SystemExit(f'出力 {name} が見つかりません（'
                                  + ', '.join(entry['name'] for entry in found) + '）')
-        elif mode == 'extend':
-            if len(found) < 2:
-                raise SystemExit('拡張には出力が 2 台必要です（外部モニターか HDMI のダミープラグ）。'
-                                 '1 台のときはミラーを使ってください')
-            chosen = found[1]
         else:
             if len(found) != 1:
                 names = ', '.join(entry['name'] for entry in found)
                 raise SystemExit(f'ミラーには出力を 1 台にしてください（今は {names}）。'
-                                 '2 台あるときは --mode extend で 2 台目を iPad に送れます')
+                                 '2 台あるときは --output で iPad に送る 1 台を選べます')
             chosen = found[0]
         if chosen['rotated']:
             raise SystemExit(f'出力 {chosen["name"]} が回転しています。回転なしで使ってください')
@@ -196,20 +190,13 @@ def emit(ui, data):
     ui.syn()
 
 
-ROTATIONS = {'auto': 0, '0': 1, '90': 2, '180': 3, '270': 4}
-
-
-def frame(data, rotation=0):
-    """4 バイトの長さと JPEG 本体を組み立てる。
-
-    長さは 24 ビット（16,000,000 < 16,777,216）に収まるので、先頭 8 ビットを
-    iPad に渡す向きの指示に使う。0 は「iPad の向きに任せる」。
-    """
+def frame(data):
+    """4 バイトの長さと JPEG 本体を組み立てる。"""
     if len(data) < 4 or len(data) > MAX_FRAME:
         raise ValueError('Invalid JPEG size')
     if not data.startswith(b'\xff\xd8') or not data.endswith(b'\xff\xd9'):
         raise ValueError('Invalid JPEG')
-    return struct.pack('!I', (int(rotation) << 24) | len(data)) + data
+    return struct.pack('!I', len(data)) + data
 
 
 def write_frame(fd, payload, timeout):
@@ -368,8 +355,6 @@ def check(args=None):
     """依存と環境を読み取り専用で検査する。"""
     rows = []
     notes = []
-    transport = getattr(args, 'transport', 'usb')
-    host = getattr(args, 'host', None)
 
     def add(ok, label, hint):
         rows.append((ok, label, hint))
@@ -380,14 +365,9 @@ def check(args=None):
     add(bool(shutil.which('grim')), 'grim', 'pacman -S grim')
     add(bool(shutil.which('systemd-inhibit')), 'systemd-inhibit（画面スリープ抑止）',
         'systemd の標準コマンドを入れる')
-    if transport == 'usb':
-        for command, hint in (('idevice_id', 'pacman -S libusbmuxd'),
-                              ('inetcat', 'pacman -S libimobiledevice')):
-            add(bool(shutil.which(command)), command, hint)
-    else:
-        add(bool(host), f'Wi-Fi の宛先 {host or "未設定"}', '--host に iPad のアドレスを入れる')
-        if host:
-            add(localnet(host), f'{host} は LAN のアドレス', '同じネットワークのアドレスを入れる')
+    for command, hint in (('idevice_id', 'pacman -S libusbmuxd'),
+                          ('inetcat', 'pacman -S libimobiledevice')):
+        add(bool(shutil.which(command)), command, hint)
     try:
         import evdev  # noqa: F401
         add(True, 'python-evdev', 'pacman -S python-evdev')
@@ -407,7 +387,7 @@ def check(args=None):
         except (OSError, sp.SubprocessError, json.JSONDecodeError, KeyError) as exc:
             add(False, f'出力: {exc}', 'デスクトップのセッションで実行する')
 
-    if transport == 'usb' and shutil.which('idevice_id'):
+    if shutil.which('idevice_id'):
         try:
             ids = sp.check_output(['idevice_id', '-l']).decode().split()
             add(len(ids) == 1, f'USB 接続の iOS 端末 {len(ids)} 台',
@@ -419,6 +399,7 @@ def check(args=None):
     writable = os.access('/dev/uinput', os.W_OK)
     notes.append(('OK ' if writable else 'NG ') + '/dev/uinput へ書き込み可能'
                  + ('' if writable else '  → run.sh から起動すると一時 ACL を追加する（--probe は不要）'))
+    notes.append('iPad の Swift Playgrounds は ▶ で全画面実行する（App Preview は使わない）')
 
     for ok, label, hint in rows:
         print(f'{"OK " if ok else "NG "} {label}' + (f'  → {hint}' if not ok else ''))
@@ -452,13 +433,6 @@ def options(argv=None):
     parser.add_argument('--scale', type=float, default=1.0,
                         help='取得時の縮小率 (0.25-1.0, 既定 1.0)。0.75 で帯域と遅延が下がる')
     parser.add_argument('--output', help='キャプチャする出力名（既定は自動で 1 台を選ぶ）')
-    parser.add_argument('--mode', choices=('mirror', 'extend'), default='mirror',
-                        help='mirror は 1 台を複製、extend は 2 台目を iPad に送る')
-    parser.add_argument('--rotation', choices=tuple(ROTATIONS), default='auto',
-                        help='iPad に送る向き（auto は iPad の傾きに合わせる）')
-    parser.add_argument('--transport', choices=('usb', 'wifi'), default='usb',
-                        help='iPad への経路（usb は usbmuxd、wifi は LAN の TCP）')
-    parser.add_argument('--host', help='Wi-Fi のときの iPad のアドレス（例 192.168.2.23）')
     parser.add_argument('--port', type=int, default=PORT, help='TCP のポート（既定 49321）')
     parser.add_argument('--ack-timeout', type=float, default=4.0, help='受信確認の待ち時間（秒）')
     parser.add_argument('--write-timeout', type=float, default=2.0, help='1 枚を書き切る期限（秒）')
@@ -477,10 +451,6 @@ def options(argv=None):
     for name in ('ack_timeout', 'write_timeout', 'capture_timeout'):
         if getattr(args, name) <= 0:
             parser.error(f'{name.replace("_", "-")} must be positive')
-    if args.transport == 'wifi' and not args.host:
-        parser.error('--transport wifi には --host が必要です')
-    if args.transport == 'usb' and args.host:
-        parser.error('--host は --transport wifi のときだけ使えます')
     if not 1 <= args.port <= 65535:
         parser.error('port 1 to 65535')
     return args
@@ -510,55 +480,6 @@ class UsbChannel:
         stop_stream(self.proc)
 
 
-class WifiChannel:
-    """iPad の LAN アドレスへ直結する 1 本。"""
-
-    def __init__(self, host, port, timeout):
-        self.sock = socket.create_connection((host, port), timeout=timeout)
-        self.sock.settimeout(None)
-        self.reader = self.sock.makefile('rb')
-
-    def alive(self):
-        return True  # 切れたら reader が EOF になる
-
-    def send(self, payload, timeout):
-        self.sock.settimeout(timeout)
-        try:
-            self.sock.sendall(payload)
-        finally:
-            self.sock.settimeout(None)
-
-    def stop(self):
-        """止まった readline を起こす。"""
-        try:
-            self.sock.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass
-
-    def close(self):
-        self.stop()
-        for item in (self.reader, self.sock):
-            try:
-                item.close()
-            except (OSError, ValueError):
-                pass
-
-
-def localnet(host):
-    """LAN か Tailscale の中のアドレスだけを許す。"""
-    name = host.strip().lower()
-    if name.endswith('.local') or name in ('localhost',):
-        return True
-    try:
-        address = ipaddress.ip_address(name)
-    except ValueError:
-        return False  # 名前は .local だけ許す
-    shared = ipaddress.ip_network('100.64.0.0/10')  # Tailscale など CGNAT
-    if address.version == 4 and address in shared:
-        return True
-    return address.is_private or address.is_loopback or address.is_link_local
-
-
 def connect_usb(port):
     """USB の iPad を見つけて inetcat を開く。"""
     try:
@@ -573,18 +494,6 @@ def connect_usb(port):
     except OSError as exc:
         raise SystemExit(f'inetcat: {exc}（libimobiledevice を確認してください）')
     return UsbChannel(proc)
-
-
-def connect_wifi(host, port, timeout):
-    """LAN の iPad へ TCP でつなぐ。"""
-    if not localnet(host):
-        raise SystemExit(f'{host} は LAN のアドレスではありません。同じネットワークの'
-                         ' iPad のアドレスを入れてください')
-    try:
-        return WifiChannel(host, port, timeout)
-    except OSError as exc:
-        raise SystemExit(f'{host}:{port} に接続できません（iPad で FoxPen を起動し、'
-                         f'Wi-Fi の待受を ON にしてください）: {exc}')
 
 
 def start_inhibitor():
@@ -612,19 +521,9 @@ def stop_inhibitor(proc):
 
 def greet(args):
     """iPad の 6 桁を受け取る。塞がっている番号は飛ばして次の番号も試す。"""
-    if args.transport == 'wifi' and not localnet(args.host):
-        raise SystemExit(f'{args.host} は LAN のアドレスではありません。')
     for offset in range(SCAN_PORTS):
         port = args.port + offset
-        try:
-            if args.transport == 'wifi':
-                channel = connect_wifi(args.host, port, SCAN_WAIT)
-            else:
-                channel = connect_usb(port)
-        except SystemExit as exc:
-            if args.transport == 'wifi':
-                continue
-            raise exc
+        channel = connect_usb(port)
         try:
             if not select.select([channel.reader], [], [], SCAN_WAIT)[0]:
                 channel.close()
@@ -635,15 +534,17 @@ def greet(args):
             channel.close()
             if b'Connection refused' in line:
                 continue
-            raise SystemExit('FoxPen を iPad で起動してから再試行してください')
+            raise SystemExit('FoxPen を iPad の Swift Playgrounds で ▶ 全画面実行してから'
+                             '再試行してください')
         except SystemExit:
             raise
         except OSError:
             channel.close()
             continue
     first, last = args.port, args.port + SCAN_PORTS - 1
-    raise SystemExit(f'{first}〜{last} 番で待ち受けていません。iPad の FoxPen を前面で'
-                     '実行し、画面に出ている番号（ポート）を確認してください')
+    raise SystemExit(f'{first}〜{last} 番で待ち受けていません。iPad の Swift Playgrounds で '
+                     '▶ を押して FoxPen を全画面実行し、画面に出ている番号（ポート）を'
+                     '確認してください')
 
 
 def stream(channel, link, output, args, stats):
@@ -670,7 +571,7 @@ def stream(channel, link, output, args, stats):
                     ['grim', '-o', output, '-s', f'{args.scale:g}', '-t', 'jpeg',
                      '-q', str(args.quality), '-'],
                     timeout=args.capture_timeout)
-                payload = frame(data, ROTATIONS[args.rotation])
+                payload = frame(data)
             except (sp.TimeoutExpired, sp.CalledProcessError, OSError, ValueError):
                 link.fail('capture')
                 return
@@ -720,7 +621,7 @@ def run(argv=None):
         return list_outputs()
     if os.geteuid() == 0:
         raise SystemExit('Run as desktop user')
-    chosen = monitor(args.output, args.mode)
+    chosen = monitor(args.output)
     stats = Stats()
     with ExitStack() as stack:
         if args.probe:
@@ -746,9 +647,9 @@ def run(argv=None):
         if code.encode() != hello[5:11]:
             raise SystemExit('番号が一致しません')
         link = Link(channel.reader, ui, args.gamma, screen=chosen).start()
-        route = 'Wi-Fi ' + str(args.host) if args.transport == 'wifi' else 'USB'
+        route = 'USB'
         print(f'Streaming {chosen["name"]} {chosen["width"]}x{chosen["height"]}'
-              f'（{route} / {args.mode} / 回転 {args.rotation}）  Ctrl+C で停止'
+              f'（{route} / ミラー）  Ctrl+C で停止'
               + ('（probe: 仮想ペンなし）' if args.probe else ''))
         event('streaming', output=chosen['name'],
               width=chosen['width'], height=chosen['height'], route=route)

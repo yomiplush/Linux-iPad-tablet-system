@@ -1,33 +1,24 @@
-# FoxPen USB 0.5 ｜ Omarchy と M2 iPad Pro の液タブ
+# FoxPen USB 0.6 ｜ Omarchy と M2 iPad Pro の液タブ
 
 詳細な通信仕様、検証項目と改良計画は [設計書.md](設計書.md)、版ごとの変更は [CHANGELOG.md](CHANGELOG.md) を参照。
 
-1台の横向き・回転なしの出力（niri、Hyprlandも可）をiPadにミラー表示する。iPadへはUSB-Cか、同じLANのWi-Fiでつなぐ。対象機はThinkPad X13 Gen 1（Ryzen 5 PRO 4650U、Radeon Vega、1920×1080、拡大率1）で、Omarchy標準のniriを使う。外部モニターを外し、作業を保存し、通知や個人情報を閉じる。iPadOS 17以降、Apple Pencil 第2世代、データ通信対応USB-Cケーブルを想定。PC側はメニューから起動する GUI もある（[GUI](#guiメニューから起動)）。Linux側のロジックのみテスト済み（64件）。Swiftビルドと実機の組み合わせは未検証。
+PC の 1 画面を USB-C 経由で iPad にミラー表示し、Apple Pencil の座標と筆圧を PC の仮想ペンとして返す。Wi-Fi（LAN）、拡張（2 台目の出力）、回転は 0.5 で試作し、0.6 で削除した。いまは USB のミラー専用。対象機はThinkPad X13 Gen 1（Ryzen 5 PRO 4650U、Radeon Vega、1920×1080、拡大率1）で、Omarchy標準のniriを使う。外部モニターを外し、作業を保存し、通知や個人情報を閉じる。iPadOS 17以降、Apple Pencil 第2世代、データ通信対応USB-Cケーブルを想定。PC側はメニューから起動する GUI もある（[GUI](#guiメニューから起動)）。Linux側のロジックのみテスト済み（59件）。Swiftビルドと実機の組み合わせは未検証。
 
-## 0.5 の変更
+## 最初に: iPadOS 27 の Swift Playgrounds で黒いとき
 
-- 画面モードを **ミラー** と **拡張（2 台目の出力）** から選べる。GUI の「画面」で切り替える
-- 拡張では 2 台目の出力を iPad に送り、ペンの座標をその出力の矩形へ写す（`niri msg` の論理座標を使う）
-- **回転**: 自動（iPad の傾きに合わせる）か 0/90/180/270 の固定。固定値はフレームの先頭 8 ビットで iPad に渡す
-- 拡張には出力が 2 台必要（外部モニターか HDMI のダミープラグ）。1 台のときはミラーを使う
-- 0.5.2 で iPad の描画を SwiftUI に戻したため、回転の適用は次の版で入れ直す（PC の `--rotation` は今は無視される）
-- 0.5.3 で、iPad の待受が `49321 番が使用中` になるときの張り直しと、PC 側の残骸の掃除を入れた
-- 0.5.4 で、iPad は 49321〜49330 を順に試し、PC はその番号を自動で探す（GUI に待受ポートの設定も追加）
-- iPad 側は縦横の変化に追従して映像を回し、ペンの座標も回転を打ち消して送る
+Swift Playgrounds の右側に出る **App Preview** は、iPadOS 27 では「Preview paused」や真っ黒のまま止まることがある（Swift Playgrounds 側の不具合。例: [Swift Playground on iPadOS 27](https://developer.apple.com/forums/thread/848116)）。
 
-## 0.4 の変更
+FoxPen は **App Preview では使わない**。**再生ボタン（▶）を押して全画面実行**すること。全画面なら動く。右側が黒くても FoxPen の映像待ちではない。全画面で「FoxPen 0.6.0 / USB 待機中」が出れば正常。
 
-- 経路を USB（usbmuxd）と **Wi-Fi（LAN）** から選べる。GUI の「経路」で切り替える
-- Wi-Fi のときは iPad のアドレス（例 192.168.2.23）を入れる。宛先は LAN と Tailscale の中だけ許可する
-- iPad 側は左上の **Wi-Fi** を押すと待受が LAN に開き、アドレスが出る。OFF のときは従来どおり USB だけ
-- Wi-Fi は暗号化なし。ON の間は同じネットワークから 49321 番に接続を試せるので、自宅など信頼できる網だけで使う
+## 0.6 の変更
 
-## 0.3 の変更
-
-- メニューに登録する GUI を追加した（`foxpen_gui.py` + `install.sh`）。開始・停止、6 桁の入力、診断、probe の切り替えを 1 つの窓で行う
-- 仮想ペンの権限が無いときは、窓から pkexec で一時 ACL を用意できる
-- `foxpen.py` は `FOXPEN_EVENTS=1` のとき、番号・転送開始・停止理由を JSON 1 行で出す。GUI はこれだけを見る
-- 停止理由と終了コード、送信の期限、niri 対応は 0.2 のまま
+- **USB のミラー専用**にした。Wi-Fi (LAN)、拡張（2 台目の出力）、回転を削除。GUI の「経路」「画面」「回転」も消えた
+- PC の `--transport`、`--host`、`--mode`、`--rotation` も削除。`--output` で 1 台を選ぶミラーだけになった
+- **iPad の画面スリープを抑止**するように戻した。SwiftUI 化で抜けていたため、放置すると画面が消え、待受も止まって繋がらなくなっていた
+- iPad は待受を画面表示後に開始し、前面から外れたら接続も待受も片付ける
+- **iPadOS 27 の App Preview は使わず、▶の全画面実行**を使う手順を README・GUI・サイト・アプリ画面に明記
+- バージョンを 0.6.0 に更新（iPad: 0.6.0 / build 10）
+- テストは 59 件
 
 ## 使い方のページ
 
@@ -41,7 +32,7 @@ cd ~/Projects/Linux-iPad-tablet-system
 bash install.sh
 ```
 
-`install.sh` はホームの下だけを書き換え、sudo を使わない（消すときは `bash install.sh --uninstall`）。入るものは次の 4 つ。
+`install.sh` はホームの下だけを書き換え、sudo を使わない（消すときは `bash install.sh --uninstall`）。入るものは次の4つ。
 
 - `~/.local/share/foxpen/` に `foxpen.py`、`foxpen_gui.py`、`foxpen_ui.py`
 - 仮想ペン用の python-evdev を `uv` で `~/.local/share/foxpen/venv` に。system の Python に既にあればそれを使う
@@ -57,18 +48,20 @@ bash install.sh
 | 上 | 状態、出力名と解像度、直近の fps・取得・受信確認 |
 | 6 桁の行 | iPad に出た番号を入れて送信（Enter でも送れる） |
 | ログ | `foxpen.py` の出力と停止理由 |
-| 歯車 | fps、JPEG 品質、縮小率。次の開始から効く |
+| 歯車 | fps、JPEG 品質、縮小率、待受ポート。次の開始から効く |
 | ⓘ | 環境の診断。iPad は要らない |
 | probe | 仮想ペンを作らず、筆圧の値だけを表示する |
 
 `/dev/uinput` に書けない環境では窓の上に案内が出る。「権限を準備」で pkexec の認証から一時 ACL を足せる。表示なしの検査は `python3 ~/.local/share/foxpen/foxpen_gui.py --self-test`。
 
 ## iPad
-1. AppleのSwift Playgroundsを用意。ファイルアプリでZIPを展開し、FoxPenフォルダ内の FoxPen.swiftpm をSwift Playgroundsで開く。iPadを横向きにし、実行ボタンで起動する。アプリを前面に置く。
-2. プロジェクト形式やアイコン指定で開けない場合は「新規App」を作成し、自動生成されたSwiftファイルの中身を全て消す。下記 FoxPen.txt の全文を1ファイルに貼り付けて実行する。@main は1つだけ残す。
-3. 「USB 待機中」が表示されたらPCとUSB-Cで直接接続。ロック解除し、自分のPCだけを信頼する。Wi-Fiやテザリング設定は不要。
+1. Apple の Swift Playgrounds を用意。ファイルアプリで ZIP を展開し、FoxPen フォルダ内の FoxPen.swiftpm を Swift Playgrounds で開く。iPad を横向きにする。
+2. **右側の App Preview ではなく、再生ボタン（▶）を押して全画面実行する。** App Preview は iPadOS 27 では黒いままや「Preview paused」で止まることがある。FoxPen 0.6.0 の全画面に「USB 待機中」と出れば待受は生きている。
+3. プロジェクト形式やアイコン指定で開けない場合は「新規 App」を作成し、自動生成された Swift ファイルの中身を全て消す。下記 FoxPen.txt の全文を1ファイルに貼り付けて、同じく ▶ で全画面実行する。@main は1つだけ残す。
+4. 「USB 待機中」が表示されたら PC と USB-C で直接接続。ロック解除し、自分の PC だけを信頼する。Wi-Fi やテザリング設定は不要。
 
 ## Omarchy
+
 ZIP展開後の FoxPen ディレクトリで実行。システムを通常の手順で更新した状態を想定。
 
 ```bash
@@ -79,7 +72,7 @@ bash run.sh --check      # 依存・出力・接続台数・uinput を確認
 bash run.sh --probe      # 仮想ペンなしで筆圧を確認
 ```
 
-iPad側に出る6桁をPCに入力すると、画面全体を送信する。コードは接続先を目視で確認するためのもの。暗号化や相互認証は実装していない。信頼できる端末だけで使う。iPadに表示されたPC画面上で弱く、続いて強く線を引く。PC端末の4列は X、Y、筆圧、接触。3列目が力に応じて変化し、離すと末尾2列が 0 0 なら入力経路は正常。4095は変換先の最大値。ハードウェアの実効分解能を示す値ではない。
+iPad 側に「USB 待機中」とポート番号が出ていることを確かめる。PC は 49321 番から 10 個の範囲で待受を探す。iPad 側に出る6桁をPCに入力すると、画面全体を送信する。コードは接続先を目視で確認するためのもので、暗号化や相互認証は実装していない。信頼できる端末だけで使う。iPadに表示されたPC画面上で弱く、続いて強く線を引く。PC端末の4列は X、Y、筆圧、接触。3列目が力に応じて変化し、離すと末尾2列が 0 0 なら入力経路は正常。4095は変換先の最大値。ハードウェアの実効分解能を示す値ではない。
 
 Ctrl+Cで終了後、再接続待ちになったら次を実行する。
 
@@ -99,19 +92,15 @@ bash run.sh
 | `--check` | 無効 | 依存と環境を検査して終了する。読み取りのみ |
 | `--fps` | 24 | 送信の上限（1〜60） |
 | `--scale` | 1.0 | 取得時の縮小率（0.25〜1.0）。1080pなら0.75で帯域と遅延が下がる |
-| `--output` | 自動 | キャプチャする出力名。既定は有効な出力を1台だけ選ぶ |
+| `--output` | 自動 | キャプチャする出力名。既定は有効な出力を1台だけ選ぶ。2台あるときは iPad に送る1台を指定する |
 | `--quality` | 80 | JPEGの品質（1〜100）。下げると遅延と帯域が減る |
 | `--gamma` | 1.0 | 筆圧のカーブ（0.2〜4.0） |
 | `--ack-timeout` | 4秒 | 受信確認を待つ時間 |
 | `--write-timeout` | 2秒 | 1枚を書き切る期限 |
 | `--capture-timeout` | 3秒 | grim 1回の期限 |
 | `--stats` | 無効 | 5秒ごとに fps、取得、受信確認の時間を表示する |
-| `--mode` | mirror | `mirror`（1 台を複製）か `extend`（2 台目を送る） |
-| `--rotation` | auto | `auto` か `0` / `90` / `180` / `270` |
+| `--port` | 49321 | 待受ポートの開始番号。iPad はここから最大10個（49321〜49330）を順に使う |
 | `--list-outputs` | — | 出力の一覧を出して終了する |
-| `--transport` | usb | `usb`（usbmuxd）か `wifi`（LAN の TCP） |
-| `--host` | なし | Wi-Fi のときの iPad のアドレス |
-| `--port` | 49321 | 待受ポート（Wi-Fi） |
 
 `--stats` は終了時に p50 と p95 も出す。「取得」は grim の実行時間、「受信確認」は送信から `OK` が届くまでで、ペン先から線までの遅延はこの2つにiPad側の描画時間を足したもの。まずこの2つを分けて記録する。
 
@@ -132,13 +121,15 @@ bash run.sh
 | `peer` | inetcat が終了した。USBかusbmuxdを疑う |
 
 ## 切り分け
+- iPad の右側が真っ黒、「Preview paused」のときは App Preview を見ている。**▶ を押して全画面実行**する。全画面でも黒い場合は、表示された版（0.6.0 か）を確認して iPad を再起動し、もう一度 ▶ を押す。
 - idevice_id に出ない場合はケーブル、ロック解除、usbmuxdの状態を確認。複数台のiOS端末接続は避ける。
-- コードが出ない場合はSwiftアプリを再起動し、PCで inetcat 49321 を実行。FOX1と数字が出ればUSB経路は通っている。Ctrl+Cで終了してから再試行する。
+- コードが出ない場合は、iPad で FoxPen を **▶ 全画面実行**し、画面に「USB 待機中」が出ているか確認。PCで inetcat 49321 を実行。FOX1と数字が出ればUSB経路は通っている。Ctrl+Cで終了してから再試行する。
 - 映像が出なければ grim -t jpeg - > /dev/null を試す。niriはwlr-screencopyに対応しているので、失敗する場合はniriセッションの外で実行していないか確認する。
 - 筆圧が一定ならPencilの型番を確認。USB-C充電端子付きのApple Pencilは筆圧非対応。probeで値が変わる場合は sudo libinput list-devices でFoxPen USB Tabletの分類を確認。ズレる場合は画面の回転や追加出力、`niri msg --json outputs` の内容と `--output` を確認。
 - 停止や切断後は両側を再起動。Pythonの単体テストは python3 -B -m unittest -v で実行。
 
 ## 実装範囲
-grimでJPEGを毎回取得し、inetcat / usbmuxd 経由でiPadのループバック待受に送信。4バイトのビッグエンディアン長とJPEG本体を送る。受信確認後に次のフレームを送り、古い映像の蓄積を抑える。24fpsは上限目標。実際の遅延は未計測。ペンは逆方向に P x y pressure contact を改行区切りで送り、python-evdevでuinputに出力。指は無視。拡張画面、傾き、ホバー、ピンチ操作、自動再接続は未実装。
+
+grimでJPEGを毎回取得し、inetcat / usbmuxd 経由でiPadのループバック待受に送信。4バイトのビッグエンディアン長とJPEG本体を送る。受信確認後に次のフレームを送り、古い映像の蓄積を抑える。24fpsは上限目標。実際の遅延は未計測。ペンは逆方向に P x y pressure contact を改行区切りで送り、python-evdevでuinputに出力。指は無視。0.6 では Wi-Fi、拡張（2 台目の出力）、回転を削除した。傾き、ホバー、ピンチ操作、自動再接続は未実装。
 
 参照先 [libusbmuxd](https://github.com/libimobiledevice/libusbmuxd) / [grim](https://man.archlinux.org/man/grim.1.en) / [python-evdev](https://python-evdev.readthedocs.io/) / [Swift Playgrounds](https://developer.apple.com/swift-playgrounds/)
