@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """FoxPen USB の GUI。
 
+USB 接続で自動的に開くが、「開始」を押すまで接続は始めない。
 メニューから起動し、開始・停止・iPad の「接続」待ち・診断を 1 つの窓で行う。
 旧 iPad アプリ（0.6.0）の 6 桁入力にも対応する。
 仮想ペンには /dev/uinput への書き込み権限が要るので、無いときは pkexec で
@@ -61,10 +62,11 @@ class Window(Adw.ApplicationWindow):
         if demo:
             self._show_demo()
         else:
-            self._append('iPad の USB 接続を検出すると、自動で待受を調べて接続を求めます。')
+            self._append('iPad を USB でつなぐと、この画面が自動で開きます。')
+            self._append('接続は「開始」を押してから始めます。押すまで iPad への接続は試みません。')
             self._append('iPad の Swift Playgrounds で ▶ を押し、FoxPen を全画面実行します。')
             self._append('右側の App Preview は iPadOS 27 では黒いままのことがあります（▶ なら動きます）。')
-            self._append('iPad の画面に「接続」が出たら1回タップ。古いアプリは6桁を入力します。')
+            self._append('「開始」のあと、iPad の画面に「接続」が出たら1回タップ。古いアプリは6桁を入力します。')
             GLib.timeout_add_seconds(1, self._poll_device)
 
     # ---- 画面 ----
@@ -92,6 +94,7 @@ class Window(Adw.ApplicationWindow):
 
         self.start_button = Gtk.Button(label='開始')
         self.start_button.add_css_class('suggested-action')
+        self.start_button.set_tooltip_text('iPad の FoxPen の待受を探して接続を始める')
         self.start_button.connect('clicked', self.on_start)
         self.stop_button = Gtk.Button(label='停止')
         self.stop_button.add_css_class('destructive-action')
@@ -132,7 +135,7 @@ class Window(Adw.ApplicationWindow):
         line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         self.status_label = Gtk.Label(label='待機中', xalign=0)
         self.status_label.add_css_class('status')
-        self.detail_label = Gtk.Label(label='USB 接続で自動 → iPad で接続', xalign=1)
+        self.detail_label = Gtk.Label(label='「開始」→ iPad で接続', xalign=1)
         self.detail_label.add_css_class('dim')
         self.detail_label.set_hexpand(True)
         self.detail_label.set_ellipsize(Pango.EllipsizeMode.END)
@@ -275,17 +278,25 @@ class Window(Adw.ApplicationWindow):
         return False
 
     def _poll_device(self):
-        """iPad の USB 接続を見て、増えたら自動で開始して前面に出す。"""
+        """iPad の USB 接続を見て、検出を記録して前面に出す。
+
+        ここでは接続を始めない。利用者が「開始」を押すまで待つ。
+        """
         present = bool(ui.usb_device_ids())
+        running = bool(self.session and self.session.running())
         if present and not self.device_present:
             self.device_present = True
-            if not self.demo and not (self.session and self.session.running()):
-                self.on_start()
-            self._append('iPad の USB 接続を検出しました。')
+            self._append('iPad の USB 接続を検出しました。「開始」を押すと待受を探します。')
+            if not running:
+                self._status('開始待ち', 'iPad を検出。「開始」を押してください')
             self._bring_to_front()
         elif not present and self.device_present:
             self.device_present = False
-            self._append('iPad の USB 接続が外れました。再接続を待ちます。')
+            if running:
+                self._append('iPad の USB 接続が外れました。再接続を待ちます。')
+            else:
+                self._append('iPad の USB 接続が外れました。')
+                self._status('待機中', '「開始」→ iPad で接続')
         return True
 
     def _bring_to_front(self):
@@ -360,7 +371,7 @@ class Window(Adw.ApplicationWindow):
         if result.returncode == 0 and os.access(UINPUT, os.W_OK):
             self._append('権限を用意しました')
             self._check_permissions()
-            self.on_start()
+            self._append('「開始」を押すと接続を始めます。')
         else:
             self._append((result.stderr or result.stdout or '中止しました').strip())
 
@@ -505,6 +516,8 @@ class Window(Adw.ApplicationWindow):
         else:
             self._status('待機中', detail)
             self._append('停止しました')
+        if self.device_present:
+            self._append('「開始」を押すと待受を探し直します。')
         return False
 
     def _clear_log(self):

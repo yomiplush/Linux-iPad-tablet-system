@@ -1,11 +1,14 @@
 """foxpen_ui のテスト。GTK を使わないので、表示のない環境でも走る。"""
+import importlib.util
 import json
 import os
+import pathlib
 import sys
 import tempfile
 import time
+import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, Mock, patch
 
 import foxpen_ui as ui
 
@@ -131,6 +134,55 @@ class DeviceTests(unittest.TestCase):
             self.assertTrue(ui.focus_niri_window('dev.yomiplush.FoxPen', 20))
         args = run.call_args[0][0]
         self.assertEqual(args[-2:], ['--id', '7'])
+
+
+class GuiPollTests(unittest.TestCase):
+    def _load_gui(self):
+        """GI が無い環境でも _poll_device だけを動かせるようにする。"""
+        gi = types.ModuleType('gi')
+        gi.require_version = lambda *args: None
+        repository = types.ModuleType('gi.repository')
+        repository.Gtk = MagicMock()
+        repository.Adw = types.SimpleNamespace(
+            ApplicationWindow=type('ApplicationWindow', (), {}),
+            Application=type('Application', (), {}))
+        repository.Gdk = MagicMock()
+        repository.GLib = MagicMock()
+        repository.Pango = MagicMock()
+        gi.repository = repository
+        path = pathlib.Path(__file__).with_name('foxpen_gui.py')
+        spec = importlib.util.spec_from_file_location('foxpen_gui_headless', path)
+        module = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {'gi': gi, 'gi.repository': repository}):
+            spec.loader.exec_module(module)
+        return module
+
+    def test_usb_detection_prompts_without_starting_backend(self):
+        gui = self._load_gui()
+        window = object.__new__(gui.Window)
+        window.demo = False
+        window.device_present = False
+        window.session = None
+        window._append = Mock()
+        window._bring_to_front = Mock()
+        window._status = Mock()
+        window.on_start = Mock()
+
+        with patch.object(ui, 'usb_device_ids', return_value=['00008112-test']):
+            self.assertTrue(window._poll_device())
+        window.on_start.assert_not_called()
+        window._bring_to_front.assert_called_once()
+        self.assertEqual(window._status.call_args.args[0], '開始待ち')
+        self.assertIn('「開始」', window._status.call_args.args[1])
+
+        with patch.object(ui, 'usb_device_ids', return_value=['00008112-test']):
+            window._poll_device()
+        window._bring_to_front.assert_called_once()
+
+        with patch.object(ui, 'usb_device_ids', return_value=[]):
+            window._poll_device()
+        window.on_start.assert_not_called()
+        self.assertFalse(window.device_present)
 
 
 class CleanupTests(unittest.TestCase):
