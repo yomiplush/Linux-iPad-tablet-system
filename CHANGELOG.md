@@ -21,7 +21,7 @@
   - `foxpen_watch.py` は systemd の空環境から Wayland / X11 のセッション環境を拾う
 - `install-deps.sh`（apt / dnf / pacman / zypper）、`bootstrap.sh`（curl で取得して導入）、
   AppImage インストーラ（`scripts/build-appimage.sh` と `packaging/appimage/`）を追加
-- GitHub Actions の macOS で IPA、Linux で AppImage をビルドし、同じ Release に添付する
+- GitHub Actions の macOS で IPA、Linux で AppImage をビルドし、同じ Release に添付した
 - テストは 88 件。X11 / sway の出力検出と取得コマンド、仮想キーボード、
   curl / AppImage の補助スクリプトを含む
 - Wi-Fi は実装していない。現行プロトコルは認証・暗号化のない平文の TCP なので、
