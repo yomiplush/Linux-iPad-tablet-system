@@ -24,7 +24,11 @@ LINE_LIMIT = 160
 PORT = 49321
 HELLO_TIMEOUT = 8.0
 SCAN_PORTS = 10
-SCAN_WAIT = 2.5
+SCAN_WAIT = 1.0
+SCAN_INTERVAL = 1.0
+PROBE_WAIT = 0.5
+RETRY_WAIT = 1.0
+RETRY_REASONS = frozenset({'eof', 'peer', 'ack', 'write'})
 EXIT_ENV = 1
 EXIT_LINK = 2
 
@@ -272,6 +276,11 @@ class Stats:
                 f'受信確認 p50 {percentile(self.acks, 50) * 1000:.0f} ms / '
                 f'p95 {percentile(self.acks, 95) * 1000:.0f} ms')
 
+    def restart_window(self):
+        """再接続後は、待っていた時間を fps に含めない。"""
+        self.window_start = time.monotonic()
+        self.window_frames = 0
+
 
 class Link:
     """ペン入力の受信スレッド。
@@ -427,6 +436,8 @@ def options(argv=None):
         description='FoxPen USB: Wayland（niri / Hyprland）の画面を iPad に映し、Pencil 入力を仮想ペンへ送る')
     parser.add_argument('--probe', action='store_true', help='仮想ペンを作らずに値を表示する')
     parser.add_argument('--check', action='store_true', help='環境を検査して終了する')
+    parser.add_argument('--auto', action='store_true',
+                        help='待受が無くても待ち、切断後も自動で再接続する（GUI が使う）')
     parser.add_argument('--fps', type=int, default=24, help='送信の上限 (1-60, 既定 24)')
     parser.add_argument('--gamma', type=float, default=1.0, help='筆圧のカーブ (0.2-4.0, 既定 1.0)')
     parser.add_argument('--quality', type=int, default=80, help='JPEG の品質 (1-100, 既定 80)')
@@ -480,16 +491,21 @@ class UsbChannel:
         stop_stream(self.proc)
 
 
-def connect_usb(port):
-    """USB の iPad を見つけて inetcat を開く。"""
+def usb_udid():
+    """USB 接続の iPad を 1 台だけ返す。"""
     try:
         ids = sp.check_output(['idevice_id', '-l']).decode().split()
     except (OSError, sp.SubprocessError) as exc:
         raise SystemExit(f'idevice_id: {exc}（libusbmuxd と usbmuxd を確認してください）')
     if len(ids) != 1:
         raise SystemExit('USB 接続の iPad を 1 台だけ接続し、ロックを解除してください')
+    return ids[0]
+
+
+def open_usb(udid, port):
+    """usbmuxd 経由で端末のループバック待受へ 1 本開く。"""
     try:
-        proc = sp.Popen(['inetcat', '-u', ids[0], str(port)],
+        proc = sp.Popen(['inetcat', '-u', udid, str(port)],
                         stdin=sp.PIPE, stdout=sp.PIPE)
     except OSError as exc:
         raise SystemExit(f'inetcat: {exc}（libimobiledevice を確認してください）')
@@ -519,32 +535,102 @@ def stop_inhibitor(proc):
         proc.kill()
 
 
-def greet(args):
-    """iPad の 6 桁を受け取る。塞がっている番号は飛ばして次の番号も試す。"""
-    for offset in range(SCAN_PORTS):
-        port = args.port + offset
-        channel = connect_usb(port)
-        try:
-            if not select.select([channel.reader], [], [], SCAN_WAIT)[0]:
-                channel.close()
-                continue
-            line = channel.reader.readline(64)
-            if line.startswith(b'FOX1 ') and len(line) == 12 and line[5:11].isdigit():
-                return channel, line
-            channel.close()
-            if b'Connection refused' in line:
-                continue
-            raise SystemExit('FoxPen を iPad の Swift Playgrounds で ▶ 全画面実行してから'
-                             '再試行してください')
-        except SystemExit:
-            raise
-        except OSError:
+def read_hello(channel, wait):
+    """FOX1 の番号を 1 行待つ。待受でなければ None。"""
+    try:
+        if not select.select([channel.reader], [], [], wait)[0]:
+            return None
+        line = channel.reader.readline(64)
+    except OSError:
+        return None
+    if line.startswith(b'FOX1 ') and len(line) == 12 and line[5:11].isdigit():
+        return line[5:11].decode('ascii')
+    return None
+
+
+def scan_ports(udid, ports, wait=SCAN_WAIT):
+    """指定の番号を全部調べ、FOX1 を返した待受を port -> 接続 で返す。
+
+    全員から番号を聞くので、同じ iPad に App Preview と全画面の両方が
+    待受を張っていても取りこぼさない。どれが画面に見えているかは、
+    利用者が iPad の画面で読んだ 6 桁で後から選ぶ。
+    """
+    found = {}
+    for port in ports:
+        channel = open_usb(udid, port)
+        code = read_hello(channel, wait)
+        if code is None:
             channel.close()
             continue
-    first, last = args.port, args.port + SCAN_PORTS - 1
-    raise SystemExit(f'{first}〜{last} 番で待ち受けていません。iPad の Swift Playgrounds で '
-                     '▶ を押して FoxPen を全画面実行し、画面に出ている番号（ポート）を'
-                     '確認してください')
+        found[port] = {'port': port, 'channel': channel, 'code': code}
+    return found
+
+
+def emit_code(candidates, retry=False):
+    """6 桁の入力待ちを GUI に知らせる。コード自体は画面に出さない。"""
+    event('code', value='', count=len(candidates),
+          ports=sorted(candidates), retry=bool(retry))
+
+
+def await_code(args, candidates):
+    """iPad の画面に出ている 6 桁を待つ。
+
+    待っている間も、まだ開いていない番号に新しい待受が現れていないか
+    探し続ける。プレビューだけが先に待受を張り、後から全画面の番号が
+    出てくる場合でも、その番号を候補に追加できる。
+    """
+    emit_code(candidates)
+    if sys.stdout.isatty():
+        sys.stdout.write('iPad の画面に出た6桁の番号 > ')
+        sys.stdout.flush()
+    while True:
+        removed = False
+        for port, candidate in list(candidates.items()):
+            if not candidate['channel'].alive():
+                candidate['channel'].close()
+                del candidates[port]
+                removed = True
+        if not candidates:
+            return None
+        if removed:
+            emit_code(candidates)
+
+        try:
+            ready = select.select([sys.stdin], [], [], SCAN_INTERVAL)[0]
+        except (OSError, ValueError):
+            return None
+        if ready:
+            line = sys.stdin.readline()
+            if not line:
+                raise SystemExit('番号が入力されませんでした')
+            code = line.strip()
+            if code:
+                match = next((candidate for candidate in candidates.values()
+                              if candidate['code'] == code), None)
+                if match is not None:
+                    return match
+                if not args.auto:
+                    raise SystemExit('番号が一致しません')
+                emit_code(candidates, retry=True)
+                if sys.stdout.isatty():
+                    sys.stdout.write('番号が違います。iPad の画面の番号 > ')
+                    sys.stdout.flush()
+
+        # 待っている間に、別の FoxPen（たとえば全画面実行）が
+        # 新しい番号で待受を張ることがある。まだ開いていない番号だけ見る。
+        try:
+            current = usb_udid()
+        except SystemExit:
+            for candidate in candidates.values():
+                candidate['channel'].close()
+            return None
+        open_ports = [args.port + offset for offset in range(SCAN_PORTS)
+                      if args.port + offset not in candidates]
+        if open_ports:
+            added = scan_ports(current, open_ports, PROBE_WAIT)
+            if added:
+                candidates.update(added)
+                emit_code(candidates)
 
 
 def stream(channel, link, output, args, stats):
@@ -623,6 +709,17 @@ def run(argv=None):
         raise SystemExit('Run as desktop user')
     chosen = monitor(args.output)
     stats = Stats()
+    ports = [args.port + offset for offset in range(SCAN_PORTS)]
+    reason = 'user'
+    last_wait = None
+
+    def note_wait(kind, message):
+        nonlocal last_wait
+        key = (kind, message)
+        if key != last_wait:
+            event('waiting', reason=kind, message=message)
+            last_wait = key
+
     with ExitStack() as stack:
         if args.probe:
             ui = None
@@ -633,33 +730,63 @@ def run(argv=None):
                 raise SystemExit('python-evdev がありません（pacman -S python-evdev）')
         if ui is not None:
             stack.callback(ui.close)
-        channel, hello = greet(args)
-        stack.callback(channel.close)
-        inhibitor = start_inhibitor()
-        if inhibitor is not None:
-            stack.callback(stop_inhibitor, inhibitor)
-        event('code', value=hello[5:11].decode())
-        prompt = 'iPad に表示された6桁の番号 > ' if sys.stdout.isatty() else ''
-        try:
-            code = input(prompt)
-        except EOFError:
-            raise SystemExit('番号が入力されませんでした')
-        if code.encode() != hello[5:11]:
-            raise SystemExit('番号が一致しません')
-        link = Link(channel.reader, ui, args.gamma, screen=chosen).start()
-        route = 'USB'
-        print(f'Streaming {chosen["name"]} {chosen["width"]}x{chosen["height"]}'
-              f'（{route} / ミラー）  Ctrl+C で停止'
-              + ('（probe: 仮想ペンなし）' if args.probe else ''))
-        event('streaming', output=chosen['name'],
-              width=chosen['width'], height=chosen['height'], route=route)
-        stream(channel, link, chosen['name'], args, stats)
-        if link.reason is None:
-            link.fail('user')
-        channel.stop()
-        link.join(2)
-        channel.close()
-    reason = link.reason or 'user'
+        while True:
+            try:
+                udid = usb_udid()
+            except SystemExit as exc:
+                if not args.auto:
+                    raise
+                note_wait('device', str(exc))
+                time.sleep(RETRY_WAIT)
+                continue
+            found = scan_ports(udid, ports, SCAN_WAIT)
+            if not found:
+                message = (f'{ports[0]}〜{ports[-1]} 番で待ち受けていません。'
+                           'iPad の Swift Playgrounds で ▶ を押して FoxPen を'
+                           '全画面実行し、画面に出ている番号（ポート）を確認してください')
+                if not args.auto:
+                    raise SystemExit(message)
+                note_wait('app', message)
+                time.sleep(RETRY_WAIT)
+                continue
+            last_wait = None
+            try:
+                with ExitStack() as phase:
+                    phase.callback(stop_inhibitor, start_inhibitor())
+                    candidate = await_code(args, found)
+                    if candidate is None:
+                        if not args.auto:
+                            raise SystemExit('待受がなくなりました')
+                        continue
+                    for port, item in found.items():
+                        if item is not candidate:
+                            item['channel'].close()
+                    channel = candidate['channel']
+                    link = Link(channel.reader, ui, args.gamma, screen=chosen).start()
+                    route = 'USB'
+                    print(f'Streaming {chosen["name"]} {chosen["width"]}x{chosen["height"]}'
+                          f'（{route} / ミラー / {candidate["port"]} 番）  Ctrl+C で停止'
+                          + ('（probe: 仮想ペンなし）' if args.probe else ''))
+                    event('streaming', output=chosen['name'],
+                          width=chosen['width'], height=chosen['height'],
+                          route=route, port=candidate['port'])
+                    stats.restart_window()
+                    stream(channel, link, chosen['name'], args, stats)
+                    if link.reason is None:
+                        link.fail('user')
+                    channel.stop()
+                    link.join(2)
+                    reason = link.reason or 'user'
+                    channel.close()
+            finally:
+                for item in found.values():
+                    item['channel'].close()
+            if reason == 'user':
+                break
+            if not args.auto or reason not in RETRY_REASONS:
+                break
+            note_wait('link', f'{REASONS.get(reason, reason)}。自動で再接続します…')
+            time.sleep(0.5)
     event('stop', reason=reason, message=REASONS.get(reason, reason))
     if args.stats:
         print(stats.summary())

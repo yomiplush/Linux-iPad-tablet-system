@@ -14,9 +14,19 @@ apps=$data/applications
 icons=$data/icons/hicolor/scalable/apps
 app=$data/foxpen
 python=${FOXPEN_GUI_PYTHON:-/usr/bin/python3}
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+unit_dir=$config/systemd/user
+unit=$unit_dir/foxpen-watch.service
 
 case "${1:-}" in
     --uninstall)
+        if command -v systemctl >/dev/null && systemctl --user show-environment >/dev/null 2>&1; then
+            systemctl --user disable --now foxpen-watch.service >/dev/null 2>&1 || true
+            rm -f "$unit"
+            systemctl --user daemon-reload >/dev/null 2>&1 || true
+        else
+            rm -f "$unit"
+        fi
         rm -rf "$app" "$apps/dev.yomiplush.FoxPen.desktop" "$apps/foxpen.desktop" "$icons/foxpen.svg"
         echo "FoxPen USB を消しました（設定は ~/.config/foxpen に残っています）"
         exit 0
@@ -41,6 +51,7 @@ fi
 install -d "$app" "$apps" "$icons"
 install -m 644 "$here/foxpen.py" "$here/foxpen_ui.py" "$app/"
 install -m 755 "$here/foxpen_gui.py" "$app/"
+install -m 755 "$here/foxpen_watch.py" "$app/"
 install -m 644 "$here/share/foxpen.svg" "$icons/foxpen.svg"
 
 backend=$python
@@ -89,8 +100,37 @@ if command -v gtk-update-icon-cache >/dev/null; then
     gtk-update-icon-cache -q -t "$data/icons/hicolor" >/dev/null 2>&1 || true
 fi
 
+# iPad を USB でつないだとき、GUI が閉じていれば GUI を起動する。
+install -d "$unit_dir"
+cat > "$unit" <<UNIT
+[Unit]
+Description=FoxPen USB iPad watcher
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=$python $app/foxpen_watch.py
+Restart=on-failure
+RestartSec=2
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=graphical-session.target
+UNIT
+chmod 644 "$unit"
+
+if command -v systemctl >/dev/null && systemctl --user show-environment >/dev/null 2>&1; then
+    systemctl --user daemon-reload
+    systemctl --user enable foxpen-watch.service >/dev/null 2>&1 || true
+    systemctl --user restart foxpen-watch.service >/dev/null 2>&1 || true
+else
+    echo "systemd のユーザーサービスが使えないため、USB 接続での自動起動は無効です" >&2
+fi
+
 echo
 echo "入りました: $app"
 echo "  メニュー（Super+Space）の「FoxPen USB」から起動できます"
+echo "  iPad を USB でつなぐと GUI が自動で立ち上がり、番号入力を求めます"
 echo "  表示なしの検査: $python $app/foxpen_gui.py --self-test"
 echo "  バックエンド: $backend"

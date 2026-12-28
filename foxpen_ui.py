@@ -4,8 +4,10 @@ foxpen.py は `FOXPEN_EVENTS=1` のとき、stderr に 1 行ずつ JSON を出�
 ここではその読み取りと、子プロセスの起動・停止・6 桁の受け渡しを持つ。
 """
 import json
+import glob
 import os
 import signal
+import shutil
 import subprocess
 import sys
 import threading
@@ -64,9 +66,58 @@ def backend_python(app_dir):
     return sys.executable
 
 
+def usb_device_ids():
+    """USB 接続の iOS 端末 ID。usbmuxd が居なければ空。"""
+    try:
+        out = subprocess.check_output(
+            ['idevice_id', '-l'], stderr=subprocess.DEVNULL, timeout=3)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return out.decode('utf-8', 'replace').split()
+
+
+def niri_socket():
+    """niri の IPC ソケット。環境に無ければ実行時ディレクトリから探す。"""
+    sock = os.environ.get('NIRI_SOCKET')
+    if sock and os.path.exists(sock):
+        return sock
+    runtime = os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'
+    sockets = glob.glob(os.path.join(runtime, 'niri.*.sock'))
+    if not sockets:
+        return None
+    sockets.sort(key=os.path.getmtime, reverse=True)
+    return sockets[0]
+
+
+def focus_niri_window(app_id, pid):
+    """niri の窓を前面へ。niri 以外では何もしない。"""
+    if not shutil.which('niri'):
+        return False
+    sock = niri_socket()
+    if not sock:
+        return False
+    env = dict(os.environ, NIRI_SOCKET=sock)
+    try:
+        raw = subprocess.check_output(
+            ['niri', 'msg', '--json', 'windows'], env=env, timeout=2)
+        windows = json.loads(raw)
+        candidates = [window for window in windows if window.get('app_id') == app_id]
+        target = next((window for window in candidates if window.get('pid') == pid),
+                      candidates[0] if candidates else None)
+        if target is None:
+            return False
+        subprocess.run(
+            ['niri', 'msg', 'action', 'focus-window', '--id', str(target['id'])],
+            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            check=True, timeout=2)
+        return True
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+        return False
+
+
 def command(python, script, options):
     """foxpen.py の起動引数。"""
-    args = [python, '-B', script, '--stats']
+    args = [python, '-B', script, '--stats', '--auto']
     if options.get('probe'):
         args.append('--probe')
     args += ['--port', str(int(options.get('port', 49321)))]

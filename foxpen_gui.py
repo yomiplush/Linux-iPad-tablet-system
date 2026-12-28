@@ -52,15 +52,19 @@ class Window(Adw.ApplicationWindow):
         self.reason = ''
         self.demo = demo
         self.reason_message = ''
+        self.device_present = False
+        self.waiting_message = ''
         self._install_css()
         self._build()
         self._check_permissions()
         if demo:
             self._show_demo()
         else:
+            self._append('iPad の USB 接続を検出すると、自動で待受を調べて番号入力を求めます。')
             self._append('iPad の Swift Playgrounds で ▶ を押し、FoxPen を全画面実行します。')
             self._append('右側の App Preview は iPadOS 27 では黒いままのことがあります（▶ なら動きます）。')
-            self._append('USB-C でつないでから「開始」を押します。')
+            self._append('複数の待受があるときは、iPad の画面に出ている6桁だけを入力します。')
+            GLib.timeout_add_seconds(1, self._poll_device)
 
     # ---- 画面 ----
 
@@ -127,7 +131,7 @@ class Window(Adw.ApplicationWindow):
         line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         self.status_label = Gtk.Label(label='待機中', xalign=0)
         self.status_label.add_css_class('status')
-        self.detail_label = Gtk.Label(label='iPad で ▶ 全画面実行 → 開始', xalign=1)
+        self.detail_label = Gtk.Label(label='USB 接続で自動 → 番号を入力', xalign=1)
         self.detail_label.add_css_class('dim')
         self.detail_label.set_hexpand(True)
         self.detail_label.set_ellipsize(Pango.EllipsizeMode.END)
@@ -152,11 +156,11 @@ class Window(Adw.ApplicationWindow):
 
         self.code_label = Gtk.Label(label='·······')
         self.code_label.add_css_class('code')
-        note = Gtk.Label(label='iPad と同じ番号か確かめて入力', xalign=0)
-        note.add_css_class('dim')
+        self.code_note = Gtk.Label(label='iPad の画面に出ている6桁を入力', xalign=0)
+        self.code_note.add_css_class('dim')
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         left.append(self.code_label)
-        left.append(note)
+        left.append(self.code_note)
 
         self.code_entry = Gtk.Entry()
         self.code_entry.set_max_length(6)
@@ -268,6 +272,27 @@ class Window(Adw.ApplicationWindow):
         adjustment = self.log_view.get_vadjustment()
         adjustment.set_value(adjustment.get_upper())
         return False
+
+    def _poll_device(self):
+        """iPad の USB 接続を見て、増えたら自動で開始して前面に出す。"""
+        present = bool(ui.usb_device_ids())
+        if present and not self.device_present:
+            self.device_present = True
+            if not self.demo and not (self.session and self.session.running()):
+                self.on_start()
+            self._append('iPad の USB 接続を検出しました。')
+            self._bring_to_front()
+        elif not present and self.device_present:
+            self.device_present = False
+            self._append('iPad の USB 接続が外れました。再接続を待ちます。')
+        return True
+
+    def _bring_to_front(self):
+        try:
+            self.present()
+        except Exception:
+            pass
+        ui.focus_niri_window(APP_ID, os.getpid())
 
     def _status(self, text, detail=None, running=False):
         self.status_label.set_label(text)
@@ -420,17 +445,41 @@ class Window(Adw.ApplicationWindow):
     def _on_event(self, event):
         kind = event.get('event')
         if kind == 'code':
-            code = event.get('value', '')
-            self.code_label.set_label(' '.join(code))
+            count = int(event.get('count') or 0)
+            ports = event.get('ports') or []
+            self.waiting_message = ''
+            if count > 1:
+                self.code_note.set_label(f'iPad の画面に出ている6桁を入力（待受 {count} 個）')
+                self._status('iPad の画面の番号を確認',
+                             f'待受 {count} 個: ' + ', '.join(map(str, ports)), running=True)
+            else:
+                self.code_note.set_label('iPad の画面に出ている6桁を入力')
+                self._status('iPad の番号を確認',
+                             f'待受 {ports[0]} 番' if ports else '番号を確認', running=True)
+            if event.get('retry'):
+                self._append('番号が一致しません。iPad の画面に出ている番号を確認してください。')
+            else:
+                self._append('待受: ' + ', '.join(map(str, ports))
+                             + ' 番。iPad の画面に出ている6桁を入力します。')
             self.code_revealer.set_reveal_child(True)
             self.code_entry.grab_focus()
-            self._status('iPad の番号を確認', 'iPad と見比べる', running=True)
-            self._append(f'iPad の番号: {code}')
+            self._bring_to_front()
+        elif kind == 'waiting':
+            message = event.get('message') or '待機中'
+            self.code_revealer.set_reveal_child(False)
+            self._status('接続待ち', message, running=True)
+            if message != self.waiting_message:
+                self._append(message)
+                self.waiting_message = message
         elif kind == 'streaming':
+            self.waiting_message = ''
             size = f"{event.get('width')}×{event.get('height')}"
             route = event.get('route', '')
-            self._status('転送中', f"{event.get('output', '')} {size} · {route}".strip(' ·'),
-                         running=True)
+            port = event.get('port')
+            detail = f"{event.get('output', '')} {size} · {route}".strip(' ·')
+            if port:
+                detail += f' · {port} 番'
+            self._status('転送中', detail, running=True)
             self.code_revealer.set_reveal_child(False)
         elif kind == 'stop':
             self.reason = event.get('reason', '')
@@ -512,6 +561,18 @@ def self_test():
     apps = os.environ.get('XDG_DATA_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'share')
     entry = os.path.join(apps, 'applications', 'dev.yomiplush.FoxPen.desktop')
     add(os.path.exists(entry), 'desktop entry', 'install.sh をやり直す')
+    add(os.path.exists(os.path.join(APP_DIR, 'foxpen_watch.py')), 'foxpen_watch.py',
+        'install.sh をやり直す')
+    config = os.environ.get('XDG_CONFIG_HOME') or os.path.join(os.path.expanduser('~'), '.config')
+    unit = os.path.join(config, 'systemd', 'user', 'foxpen-watch.service')
+    try:
+        active = subprocess.run(
+            ['systemctl', '--user', 'is-active', '--quiet', 'foxpen-watch.service'],
+            timeout=5).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        active = False
+    add(active, 'USB 接続での自動起動', 'install.sh をやり直す / systemctl --user start foxpen-watch.service')
+    add(os.path.exists(unit), 'foxpen-watch.service のファイル', 'install.sh をやり直す')
     for ok, label, hint in rows:
         print(f'{"OK " if ok else "NG "} {label}' + (f'  → {hint}' if not ok else ''))
     return 0 if all(ok for ok, _, _ in rows) else 1

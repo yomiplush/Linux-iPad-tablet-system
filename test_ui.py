@@ -5,6 +5,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 import foxpen_ui as ui
 
@@ -72,6 +73,7 @@ class CommandTests(unittest.TestCase):
         args = ui.command('/usr/bin/python3', 'foxpen.py', ui.DEFAULTS)
         self.assertEqual(args[:3], ['/usr/bin/python3', '-B', 'foxpen.py'])
         self.assertIn('--stats', args)
+        self.assertIn('--auto', args)
         self.assertNotIn('--probe', args)
         self.assertEqual(args[args.index('--fps') + 1], '24')
         self.assertEqual(args[args.index('--quality') + 1], '80')
@@ -106,6 +108,29 @@ class BackendTests(unittest.TestCase):
             with open(os.path.join(directory, 'backend-python'), 'w', encoding='utf-8') as handle:
                 handle.write('/nonexistent/python3\n')
             self.assertEqual(ui.backend_python(directory), sys.executable)
+
+
+class DeviceTests(unittest.TestCase):
+    def test_usb_device_ids(self):
+        with patch.object(ui.subprocess, 'check_output', return_value=b'abc\ndef\n'):
+            self.assertEqual(ui.usb_device_ids(), ['abc', 'def'])
+
+    def test_usb_device_ids_when_usbmuxd_is_absent(self):
+        with patch.object(ui.subprocess, 'check_output', side_effect=FileNotFoundError):
+            self.assertEqual(ui.usb_device_ids(), [])
+
+    def test_focus_niri_window(self):
+        windows = json.dumps([
+            {'id': 1, 'app_id': 'other', 'pid': 10},
+            {'id': 7, 'app_id': 'dev.yomiplush.FoxPen', 'pid': 20},
+        ]).encode()
+        with patch.object(ui.shutil, 'which', return_value='/usr/bin/niri'), \
+                patch.object(ui, 'niri_socket', return_value='/tmp/niri.sock'), \
+                patch.object(ui.subprocess, 'check_output', return_value=windows), \
+                patch.object(ui.subprocess, 'run') as run:
+            self.assertTrue(ui.focus_niri_window('dev.yomiplush.FoxPen', 20))
+        args = run.call_args[0][0]
+        self.assertEqual(args[-2:], ['--id', '7'])
 
 
 class CleanupTests(unittest.TestCase):
