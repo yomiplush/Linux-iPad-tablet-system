@@ -3,7 +3,9 @@ import Network
 import UIKit
 import Darwin
 
-// FoxPen 0.7.1 — USB ミラー専用。
+let foxPenVersion = "0.8.0"
+
+// FoxPen 0.8.0 — USB ミラー専用。
 // Wi-Fi と拡張（2 台目の出力）は 0.5 で試作し、0.6 で削除した。
 // 画面は SwiftUI で描き、ペン入力だけを透明な UIView で拾う。
 // 0.5.1 の UIKit 直置きは Swift Playgrounds の App Preview で
@@ -26,6 +28,15 @@ struct FoxPenApp: App {
 struct ContentView: View {
     @ObservedObject var link: FoxPenLink
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("foxpen.buttonX") private var buttonX = 0.085
+    @AppStorage("foxpen.buttonY") private var buttonY = 0.86
+    @AppStorage("foxpen.buttonOpacity") private var buttonOpacity = 0.85
+    @AppStorage("foxpen.imageSmoothing") private var imageSmoothing = true
+    @AppStorage("foxpen.twoFingerUndo") private var twoFingerUndo = true
+    @AppStorage("foxpen.threeFingerRedo") private var threeFingerRedo = true
+    @AppStorage("foxpen.pinchZoom") private var pinchZoom = true
+    @State private var showSettings = false
+    @State private var buttonDrag = CGSize.zero
 
     var body: some View {
         GeometryReader { geo in
@@ -34,10 +45,13 @@ struct ContentView: View {
                 if let image = link.image {
                     Image(uiImage: image)
                         .resizable()
+                        .interpolation(imageSmoothing ? .high : .none)
                         .scaledToFit()
+                        .scaleEffect(link.zoomScale)
+                        .offset(link.panOffset)
                 } else if !link.awaitingAuth {
                     VStack(spacing: 14) {
-                        Text("FoxPen 0.7.1")
+                        Text("FoxPen \(foxPenVersion)")
                             .font(.system(size: 19, weight: .semibold, design: .monospaced))
                             .foregroundColor(.white.opacity(0.55))
                         Text(link.status)
@@ -50,7 +64,10 @@ struct ContentView: View {
                             .foregroundColor(.white.opacity(0.4))
                     }
                 }
-                PenLayer(link: link)
+                PenLayer(link: link,
+                         twoFingerUndo: twoFingerUndo,
+                         threeFingerRedo: threeFingerRedo,
+                         pinchEnabled: pinchZoom)
                 if link.awaitingAuth {
                     VStack(spacing: 18) {
                         Spacer()
@@ -91,10 +108,37 @@ struct ContentView: View {
                     Spacer()
                 }
                 .padding(12)
+                FloatingSettingsButton(
+                    opacity: buttonOpacity,
+                    onDrag: { buttonDrag = $0 },
+                    onDrop: { translation in
+                        let moved2 = translation.width * translation.width
+                            + translation.height * translation.height
+                        buttonDrag = .zero
+                        if moved2 < 64 {
+                            showSettings = true
+                        } else {
+                            buttonX = min(0.93, max(0.07,
+                                buttonX + Double(translation.width / geo.size.width)))
+                            buttonY = min(0.93, max(0.07,
+                                buttonY + Double(translation.height / geo.size.height)))
+                        }
+                    }
+                )
+                .position(
+                    x: geo.size.width * CGFloat(buttonX) + buttonDrag.width,
+                    y: geo.size.height * CGFloat(buttonY) + buttonDrag.height)
             }
             .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
         }
         .ignoresSafeArea()
+        .sheet(isPresented: $showSettings) {
+            FoxPenSettingsView(link: link)
+                .preferredColorScheme(.dark)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
         .onAppear {
             // 送っている間は画面を暗くしない（0.2 の挙動を SwiftUI 版でも戻す）。
             UIApplication.shared.isIdleTimerDisabled = true
@@ -115,13 +159,143 @@ struct ContentView: View {
     }
 }
 
-/// ペンだけを拾う透明な層。指は無視する。
+struct FloatingSettingsButton: View {
+    let opacity: Double
+    let onDrag: (CGSize) -> Void
+    let onDrop: (CGSize) -> Void
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color.black.opacity(0.62))
+            Circle()
+                .stroke(Color.accentColor.opacity(0.9), lineWidth: 2)
+            Image(systemName: "gearshape.fill")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundColor(.white.opacity(0.92))
+        }
+        .frame(width: 54, height: 54)
+        .contentShape(Circle())
+        .opacity(opacity)
+        .shadow(color: Color.black.opacity(0.45), radius: 8, y: 2)
+        .gesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                .onChanged { value in onDrag(value.translation) }
+                .onEnded { value in onDrop(value.translation) }
+        )
+        .accessibilityLabel("FoxPen 設定")
+        .accessibilityHint("タップで設定を開く。ドラッグで移動")
+    }
+}
+
+struct FoxPenSettingsView: View {
+    @ObservedObject var link: FoxPenLink
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("foxpen.buttonX") private var buttonX = 0.085
+    @AppStorage("foxpen.buttonY") private var buttonY = 0.86
+    @AppStorage("foxpen.buttonOpacity") private var buttonOpacity = 0.85
+    @AppStorage("foxpen.imageSmoothing") private var imageSmoothing = true
+    @AppStorage("foxpen.twoFingerUndo") private var twoFingerUndo = true
+    @AppStorage("foxpen.threeFingerRedo") private var threeFingerRedo = true
+    @AppStorage("foxpen.pinchZoom") private var pinchZoom = true
+
+    private var zoomBinding: Binding<CGFloat> {
+        Binding(
+            get: { link.zoomScale },
+            set: { link.setZoom($0) })
+    }
+
+    private var connectionText: String {
+        if link.image != nil { return "接続中" }
+        return link.status.isEmpty ? "待機中" : link.status
+    }
+
+    private var resolutionText: String {
+        guard let size = link.imageSize else { return "—" }
+        return "\(Int(size.width))×\(Int(size.height))"
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("表示") {
+                    HStack {
+                        Text("拡大率")
+                        Spacer()
+                        Text("\(Int((link.zoomScale * 100).rounded()))%")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: zoomBinding, in: 1...FoxPenLink.maxZoom)
+                        .disabled(link.image == nil)
+                    Toggle("ピンチで拡大・2本指ドラッグで移動", isOn: $pinchZoom)
+                    Toggle("画像を滑らかに補間", isOn: $imageSmoothing)
+                    Button("全体表示に戻す") {
+                        link.resetView()
+                    }
+                    .disabled(link.zoomScale == 1 && link.panOffset == .zero)
+                }
+
+                Section("タップ操作") {
+                    Toggle("2本指タップで元に戻す（Ctrl+Z）", isOn: $twoFingerUndo)
+                    Toggle("3本指タップでやり直す（Ctrl+Shift+Z）", isOn: $threeFingerRedo)
+                    Text("タップは PC の仮想キーボードでショートカットを送ります。Krita など、入力先のウィンドウを前面にしてください。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("フローティングボタン") {
+                    HStack {
+                        Text("不透明度")
+                        Spacer()
+                        Text("\(Int((buttonOpacity * 100).rounded()))%")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: $buttonOpacity, in: 0.25...1.0)
+                    Button("位置を左下に戻す") {
+                        buttonX = 0.085
+                        buttonY = 0.86
+                    }
+                    Text("ボタンは指でドラッグして自由に動かせます。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("ジェスチャー") {
+                    Text("2本指でピンチ：拡大縮小\n2本指でドラッグ：表示位置を移動\n2本指タップ：元に戻す\n3本指タップ：やり直す")
+                        .font(.footnote)
+                }
+
+                Section("接続") {
+                    LabeledContent("状態") { Text(connectionText) }
+                    LabeledContent("解像度") { Text(resolutionText) }
+                    LabeledContent("バージョン") { Text("FoxPen \(foxPenVersion)") }
+                }
+            }
+            .navigationTitle("FoxPen 設定")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完了") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+/// ペンは描画用に、指はピンチ・パン・タップに使う透明な層。
 struct PenLayer: UIViewRepresentable {
     let link: FoxPenLink
+    let twoFingerUndo: Bool
+    let threeFingerRedo: Bool
+    let pinchEnabled: Bool
 
     func makeUIView(context: Context) -> PenView {
         let view = PenView()
         view.link = link
+        view.twoFingerUndo = twoFingerUndo
+        view.threeFingerRedo = threeFingerRedo
+        view.pinchEnabled = pinchEnabled
         view.backgroundColor = .clear
         view.isMultipleTouchEnabled = true
         return view
@@ -129,47 +303,230 @@ struct PenLayer: UIViewRepresentable {
 
     func updateUIView(_ view: PenView, context: Context) {
         view.link = link
+        view.twoFingerUndo = twoFingerUndo
+        view.threeFingerRedo = threeFingerRedo
+        view.pinchEnabled = pinchEnabled
     }
 }
 
 final class PenView: UIView {
     weak var link: FoxPenLink?
+    var twoFingerUndo = true
+    var threeFingerRedo = true
+    var pinchEnabled = true
+
     private var pen: UITouch?
     private var last = CGPoint.zero
 
+    private var fingers: [UITouch] = []
+    private var fingerStarts: [UITouch: CGPoint] = [:]
+    private var firstFingerAt: TimeInterval = 0
+    private var maxFingers = 0
+    private var gestureMoved = false
+    private var transformActive = false
+    private var transformBasisReady = false
+    private var transformSuppressed = false
+    private var transformStartScale: CGFloat = 1
+    private var transformStartPan = CGSize.zero
+    private var transformStartDistance: CGFloat = 1
+    private var transformStartMidpoint = CGPoint.zero
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let size = bounds.size
+        guard size.width > 0, size.height > 0 else { return }
+        if link?.updateViewport(size) ?? false {
+            DispatchQueue.main.async { [weak self] in self?.link?.clampTransform() }
+        }
+    }
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard pen == nil,
-              let touch = touches.first(where: { $0.type == .pencil }),
-              point(touch) != nil else { return }
-        pen = touch
-        emit(touch)
+        if pen == nil, let touch = touches.first(where: { $0.type == .pencil }),
+           point(touch) != nil {
+            pen = touch
+            emit(touch)
+        }
+        fingerBegan(touches)
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let touch = pen, touches.contains(touch) else { return }
-        for sample in event?.coalescedTouches(for: touch) ?? [touch] {
-            if pen == nil { break }
-            emit(sample)
+        if let touch = pen, touches.contains(touch) {
+            for sample in event?.coalescedTouches(for: touch) ?? [touch] {
+                if pen == nil { break }
+                emit(sample)
+            }
         }
+        fingerMoved(touches)
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         if let touch = pen, touches.contains(touch) { lift() }
+        fingerEnded(touches)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        lift()
+        if let touch = pen, touches.contains(touch) { lift() }
+        fingerCancelled(touches)
+    }
+
+    private func fingerBegan(_ touches: Set<UITouch>) {
+        let direct = touches.filter { $0.type == .direct }
+        guard !direct.isEmpty else { return }
+        if fingers.isEmpty {
+            firstFingerAt = Date().timeIntervalSinceReferenceDate
+            maxFingers = 0
+            gestureMoved = false
+            transformActive = false
+            transformBasisReady = false
+            transformSuppressed = false
+        }
+        for touch in direct where !fingers.contains(touch) {
+            fingers.append(touch)
+            fingerStarts[touch] = touch.location(in: self)
+        }
+        maxFingers = max(maxFingers, fingers.count)
+        if pen != nil { transformSuppressed = true }
+        if fingers.count >= 3 {
+            transformActive = false
+            transformBasisReady = false
+        } else if fingers.count == 2, maxFingers <= 2, !transformSuppressed {
+            beginTransform()
+        }
+    }
+
+    private func beginTransform() {
+        guard fingers.count == 2, let link = link else { return }
+        let first = fingers[0].location(in: self)
+        let second = fingers[1].location(in: self)
+        transformStartDistance = max(1, distance(first, second))
+        transformStartMidpoint = CGPoint(x: (first.x + second.x) / 2,
+                                         y: (first.y + second.y) / 2)
+        transformStartScale = link.zoomScale
+        transformStartPan = link.panOffset
+        transformBasisReady = true
+    }
+
+    private func fingerMoved(_ touches: Set<UITouch>) {
+        let direct = touches.filter { $0.type == .direct }
+        guard !direct.isEmpty, !fingers.isEmpty else { return }
+        if pen != nil { transformSuppressed = true }
+        for touch in direct where fingers.contains(touch) {
+            guard let start = fingerStarts[touch] else { continue }
+            let current = touch.location(in: self)
+            let dx = current.x - start.x
+            let dy = current.y - start.y
+            if dx * dx + dy * dy > 64 { gestureMoved = true }
+        }
+        if fingers.count == 2, transformBasisReady {
+            let first = fingers[0].location(in: self)
+            let second = fingers[1].location(in: self)
+            let currentDistance = distance(first, second)
+            let currentMidpoint = CGPoint(x: (first.x + second.x) / 2,
+                                          y: (first.y + second.y) / 2)
+            let spread = abs(currentDistance - transformStartDistance) > 8
+            let moved = distance(currentMidpoint, transformStartMidpoint) > 8
+            if spread || moved { gestureMoved = true }
+        }
+        guard pinchEnabled, !transformSuppressed, fingers.count == 2,
+              maxFingers == 2, let link = link else {
+            if fingers.count != 2 { transformActive = false }
+            return
+        }
+        if !transformActive {
+            guard gestureMoved else { return }
+            transformActive = true
+        }
+        applyTransform(link)
+    }
+
+    private func applyTransform(_ link: FoxPenLink) {
+        guard fingers.count == 2 else { return }
+        let first = fingers[0].location(in: self)
+        let second = fingers[1].location(in: self)
+        let currentDistance = max(1, distance(first, second))
+        let midpoint = CGPoint(x: (first.x + second.x) / 2,
+                               y: (first.y + second.y) / 2)
+        let scale = min(FoxPenLink.maxZoom,
+                        max(1, transformStartScale * currentDistance / transformStartDistance))
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let startScale = max(1, transformStartScale)
+        let anchorX = (transformStartMidpoint.x - center.x - transformStartPan.width) / startScale
+        let anchorY = (transformStartMidpoint.y - center.y - transformStartPan.height) / startScale
+        let pan = CGSize(width: midpoint.x - center.x - anchorX * scale,
+                         height: midpoint.y - center.y - anchorY * scale)
+        link.setTransform(scale: scale, pan: pan)
+    }
+
+    private func fingerEnded(_ touches: Set<UITouch>) {
+        let direct = touches.filter { $0.type == .direct }
+        guard !direct.isEmpty else { return }
+        for touch in direct {
+            fingers.removeAll { $0 === touch }
+            fingerStarts.removeValue(forKey: touch)
+        }
+        if fingers.count < 2 {
+            transformActive = false
+            transformBasisReady = false
+        }
+        if fingers.isEmpty { finishFingers() }
+    }
+
+    private func fingerCancelled(_ touches: Set<UITouch>) {
+        let direct = touches.filter { $0.type == .direct }
+        guard !direct.isEmpty else { return }
+        for touch in direct {
+            fingers.removeAll { $0 === touch }
+            fingerStarts.removeValue(forKey: touch)
+        }
+        gestureMoved = true
+        if fingers.count < 2 {
+            transformActive = false
+            transformBasisReady = false
+        }
+        if fingers.isEmpty { resetFingers() }
+    }
+
+    private func finishFingers() {
+        let elapsed = Date().timeIntervalSinceReferenceDate - firstFingerAt
+        if !gestureMoved, elapsed < 0.7 {
+            if maxFingers == 2, twoFingerUndo {
+                link?.sendUndo()
+            } else if maxFingers == 3, threeFingerRedo {
+                link?.sendRedo()
+            }
+        }
+        resetFingers()
+    }
+
+    private func resetFingers() {
+        fingers.removeAll()
+        fingerStarts.removeAll()
+        firstFingerAt = 0
+        maxFingers = 0
+        gestureMoved = false
+        transformActive = false
+        transformBasisReady = false
+        transformSuppressed = false
+    }
+
+    private func distance(_ first: CGPoint, _ second: CGPoint) -> CGFloat {
+        let dx = second.x - first.x
+        let dy = second.y - first.y
+        return CGFloat(sqrt(Double(dx * dx + dy * dy)))
     }
 
     private func point(_ touch: UITouch) -> CGPoint? {
-        guard let size = link?.imageSize, size.width > 0, size.height > 0,
+        guard let link = link, let size = link.imageSize,
+              size.width > 0, size.height > 0,
               bounds.width > 0, bounds.height > 0 else { return nil }
-        let scale = min(bounds.width / size.width, bounds.height / size.height)
-        let width = size.width * scale
-        let height = size.height * scale
+        let fit = min(bounds.width / size.width, bounds.height / size.height)
+        let width = size.width * fit * link.zoomScale
+        let height = size.height * fit * link.zoomScale
+        let left = bounds.midX + link.panOffset.width - width / 2
+        let top = bounds.midY + link.panOffset.height - height / 2
         let position = touch.preciseLocation(in: self)
-        let x = (position.x - (bounds.width - width) / 2) / width
-        let y = (position.y - (bounds.height - height) / 2) / height
+        let x = (position.x - left) / width
+        let y = (position.y - top) / height
         guard (0...1).contains(x), (0...1).contains(y) else { return nil }
         return CGPoint(x: x, y: y)
     }
@@ -192,11 +549,14 @@ final class PenView: UIView {
 final class FoxPenLink: ObservableObject {
     /// Playgrounds がビューを作り直しても待受を二重に張らないよう 1 つに固定する。
     static let shared = FoxPenLink()
+    static let maxZoom: CGFloat = 5
 
     @Published var image: UIImage?
     @Published var status = "USB 待機中"
     @Published var needsRetry = false
     @Published var awaitingAuth = false
+    @Published var zoomScale: CGFloat = 1
+    @Published var panOffset = CGSize.zero
 
     private var listener: NWListener?
     private var peer: NWConnection?
@@ -205,11 +565,51 @@ final class FoxPenLink: ObservableObject {
     private var expected = 0
     private var last = CGPoint.zero
     private var attempts = 0
+    private var viewport = CGSize.zero
     /// 49321 が塞がっていることがあるので、49321〜49330 を順に試す。
     private let basePort = 49321
     private let portCount = 10
 
     var imageSize: CGSize? { image?.size }
+
+    @discardableResult
+    func updateViewport(_ size: CGSize) -> Bool {
+        guard size.width > 0, size.height > 0, size != viewport else { return false }
+        viewport = size
+        return true
+    }
+
+    func setZoom(_ scale: CGFloat) {
+        setTransform(scale: scale, pan: panOffset)
+    }
+
+    func setTransform(scale: CGFloat, pan: CGSize) {
+        let nextScale = min(Self.maxZoom, max(1, scale))
+        let nextPan = clampedPan(pan, scale: nextScale)
+        if zoomScale != nextScale { zoomScale = nextScale }
+        if panOffset != nextPan { panOffset = nextPan }
+    }
+
+    func clampTransform() {
+        let nextPan = clampedPan(panOffset, scale: zoomScale)
+        if panOffset != nextPan { panOffset = nextPan }
+    }
+
+    func resetView() {
+        if zoomScale != 1 { zoomScale = 1 }
+        if panOffset != .zero { panOffset = .zero }
+    }
+
+    private func clampedPan(_ pan: CGSize, scale: CGFloat) -> CGSize {
+        guard let size = imageSize, viewport.width > 0, viewport.height > 0 else { return pan }
+        let fit = min(viewport.width / size.width, viewport.height / size.height)
+        let width = size.width * fit * scale
+        let height = size.height * fit * scale
+        let limitX = max(0, (width - viewport.width) / 2)
+        let limitY = max(0, (height - viewport.height) / 2)
+        return CGSize(width: min(limitX, max(-limitX, pan.width)),
+                      height: min(limitY, max(-limitY, pan.height)))
+    }
 
     /// 待受を張る。USB は usbmuxd が端末の 127.0.0.1 へ中継する。
     func startListener() {
@@ -346,6 +746,16 @@ final class FoxPenLink: ObservableObject {
         send("P \(point.x) \(point.y) 0 0\n")
     }
 
+    func sendUndo() {
+        guard image != nil else { return }
+        send("K undo\n")
+    }
+
+    func sendRedo() {
+        guard image != nil else { return }
+        send("K redo\n")
+    }
+
     /// iPad の画面の「接続」を 1 回タップしたとき。PC はこの AUTH を返した
     /// 待受だけを選ぶ。App Preview は画面が見えないので押されない。
     func confirmAuth() {
@@ -372,6 +782,7 @@ final class FoxPenLink: ObservableObject {
             } else if self.buffer.count == self.expected {
                 guard let picture = UIImage(data: self.buffer) else { self.reset(connection); return }
                 self.image = picture
+                self.clampTransform()
                 self.status = ""
                 self.awaitingAuth = false
                 self.expected = 0

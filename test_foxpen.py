@@ -108,6 +108,29 @@ class LinkTests(unittest.TestCase):
         link.fail('user')
         self.assertEqual(link.reason, 'ack')
 
+    def test_shortcut_actions(self):
+        link = f.Link(io.BytesIO(b'K undo\nK redo\n'), 'ui', 1, keyboard='keys')
+        with patch.object(f, 'press_keys') as press, patch.object(f, 'emit'):
+            link.serve()
+        self.assertEqual(press.call_args_list, [
+            call('keys', ('KEY_LEFTCTRL', 'KEY_Z')),
+            call('keys', ('KEY_LEFTCTRL', 'KEY_LEFTSHIFT', 'KEY_Z')),
+        ])
+        self.assertEqual(link.reason, 'eof')
+
+    def test_shortcut_without_keyboard_is_ignored(self):
+        link = f.Link(io.BytesIO(b'K undo\n'), None, 1)
+        with patch.object(f, 'press_keys') as press:
+            link.serve()
+        press.assert_not_called()
+        self.assertEqual(link.reason, 'eof')
+
+    def test_unknown_shortcut_is_rejected(self):
+        link = f.Link(io.BytesIO(b'K delete\n'), 'ui', 1, keyboard='keys')
+        with patch.object(f, 'press_keys'), patch.object(f, 'emit'):
+            link.serve()
+        self.assertEqual(link.reason, 'packet')
+
 
 class FakeChannel:
     """stream() 用の最小の相手。実プロセスもソケットも使わない。"""

@@ -157,6 +157,37 @@ def tablet():
         input_props=[e.INPUT_PROP_DIRECT])
 
 
+def keyboard():
+    """元に戻す・やり直し用の仮想キーボードを作る。"""
+    from evdev import UInput, ecodes as e
+
+    return UInput(
+        {e.EV_KEY: [e.KEY_LEFTCTRL, e.KEY_LEFTSHIFT, e.KEY_Z]},
+        name='FoxPen USB Keyboard', bustype=e.BUS_USB)
+
+
+SHORTCUTS = {
+    b'undo': ('KEY_LEFTCTRL', 'KEY_Z'),
+    b'redo': ('KEY_LEFTCTRL', 'KEY_LEFTSHIFT', 'KEY_Z'),
+}
+
+
+def press_keys(ui, names):
+    """修飾キーを押したままキーを打ち、必ず全部離す。"""
+    from evdev import ecodes as e
+
+    codes = [getattr(e, name) for name in names]
+    try:
+        for code in codes:
+            ui.write(e.EV_KEY, code, 1)
+        ui.syn()
+        time.sleep(0.02)
+    finally:
+        for code in reversed(codes):
+            ui.write(e.EV_KEY, code, 0)
+        ui.syn()
+
+
 def sample(line, gamma, screen=None):
     """1 行の P イベントを、仮想ペンへ書く値に変換する。
 
@@ -283,18 +314,19 @@ class Stats:
 
 
 class Link:
-    """ペン入力の受信スレッド。
+    """ペン入力とタッチショートカットの受信スレッド。
 
     停止理由と最終座標を保持し、終了時には必ずペンを離す。押下が残ると
     Krita 側で線が引きっぱなしになるため、解放は finally に置く。
     """
 
-    def __init__(self, stream, ui, gamma, on_ack=None, screen=None):
+    def __init__(self, stream, ui, gamma, on_ack=None, screen=None, keyboard=None):
         self.stream = stream
         self.ui = ui
         self.gamma = gamma
         self.screen = screen
         self.on_ack = on_ack
+        self.keyboard = keyboard
         self.ready = threading.Event()
         self.stop = threading.Event()
         self.reason = None
@@ -330,6 +362,16 @@ class Link:
                     continue
                 if not line.endswith(b'\n'):
                     raise ValueError('Packet too long')
+                if line.startswith(b'K '):
+                    action = line[2:-1]
+                    if action not in SHORTCUTS:
+                        raise ValueError('Unknown action')
+                    if self.keyboard is not None:
+                        try:
+                            press_keys(self.keyboard, SHORTCUTS[action])
+                        except OSError as exc:
+                            print(f'仮想キーボードの入力に失敗しました: {exc}', file=sys.stderr)
+                    continue
                 point = sample(line, self.gamma, self.screen)
                 self.last = point[:2]
                 if self.ui is None:
@@ -769,13 +811,20 @@ def run(argv=None):
     with ExitStack() as stack:
         if args.probe:
             ui = None
+            keyboard_ui = None
         else:
             try:
                 ui = tablet()
             except ImportError:
                 raise SystemExit('python-evdev がありません（pacman -S python-evdev）')
-        if ui is not None:
             stack.callback(ui.close)
+            try:
+                keyboard_ui = keyboard()
+                stack.callback(keyboard_ui.close)
+            except (ImportError, OSError) as exc:
+                keyboard_ui = None
+                print(f'仮想キーボードを作れません。2本指/3本指タップは無効です: {exc}',
+                      file=sys.stderr)
         while True:
             try:
                 udid = usb_udid()
@@ -808,7 +857,8 @@ def run(argv=None):
                         if item is not candidate:
                             item['channel'].close()
                     channel = candidate['channel']
-                    link = Link(channel.reader, ui, args.gamma, screen=chosen).start()
+                    link = Link(channel.reader, ui, args.gamma, screen=chosen,
+                                keyboard=keyboard_ui).start()
                     route = 'USB'
                     print(f'Streaming {chosen["name"]} {chosen["width"]}x{chosen["height"]}'
                           f'（{route} / ミラー / {candidate["port"]} 番）  Ctrl+C で停止'
