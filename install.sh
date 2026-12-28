@@ -131,6 +131,6 @@ fi
 echo
 echo "入りました: $app"
 echo "  メニュー（Super+Space）の「FoxPen USB」から起動できます"
-echo "  iPad を USB でつなぐと GUI が自動で立ち上がり、番号入力を求めます"
+echo "  iPad を USB でつなぐと GUI が自動で立ち上がり、iPad の「接続」を待ちます"
 echo "  表示なしの検査: $python $app/foxpen_gui.py --self-test"
 echo "  バックエンド: $backend"
