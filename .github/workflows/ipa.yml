@@ -5,6 +5,16 @@ name: iOS unsigned IPA
 # 署名は AltStore / SideStore / Sideloadly などのサイドロード側で行う。
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS ランナー。arm64 が混雑しているときは Intel も試せる"
+        type: choice
+        default: macos-latest
+        options:
+          - macos-latest
+          - macos-15
+          - macos-15-intel
+          - macos-26-intel
   push:
     tags:
       - "v*"
@@ -14,12 +24,12 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
     name: Build unsigned IPA
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -108,6 +118,29 @@ jobs:
             dist/*.sha256
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish release (tag builds)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::タグ $TAG と Package.swift の版 $VERSION が一致しません" >&2
+            exit 1
+          fi
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "FoxPen $VERSION" \
+              --generate-notes \
+              --verify-tag
+          fi
+          gh release upload "$TAG" dist/*.ipa dist/*.sha256 \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
 
       - name: Summary
         run: |
