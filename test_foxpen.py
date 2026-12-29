@@ -158,6 +158,13 @@ class StreamTests(unittest.TestCase):
         self.args = f.options([])
         self.args.write_timeout = 0.5
         self.stats = f.Stats()
+        # 再取得で実行環境のディスプレイを触らないよう、既定は失敗させる。
+        self.monitor = patch.object(f, 'monitor', side_effect=SystemExit('テスト'))
+        self.monitor.start()
+        self.addCleanup(self.monitor.stop)
+        self.capture_wait = patch.object(f, 'CAPTURE_RETRY_WAIT', 0)
+        self.capture_wait.start()
+        self.addCleanup(self.capture_wait.stop)
 
     def test_ack_timeout(self):
         link = f.Link(io.BytesIO(b''), None, 1)
@@ -203,9 +210,36 @@ class StreamTests(unittest.TestCase):
     def test_capture_failure(self):
         link = f.Link(io.BytesIO(b''), None, 1)
         error = f.sp.CalledProcessError(1, ['grim'])
-        with patch.object(f.sp, 'check_output', side_effect=error):
+        with patch.object(f.sp, 'check_output', side_effect=error) as capture:
             f.stream(self.channel, link, 'DP-1', self.args, self.stats)
         self.assertEqual(link.reason, 'capture')
+        self.assertEqual(capture.call_count, 1 + f.CAPTURE_RETRIES)
+
+    def test_capture_retries_transient_failure(self):
+        link = f.Link(io.BytesIO(b''), None, 1)
+        error = f.sp.CalledProcessError(1, ['grim'])
+        with patch.object(f.sp, 'check_output', side_effect=[error, JPEG]) as capture:
+            f.stream(self.channel, link, 'DP-1', self.args, self.stats)
+        self.assertEqual(link.reason, 'ack')
+        self.assertEqual(self.stats.frames, 1)
+        self.assertEqual(capture.call_count, 2)
+
+    def test_capture_retry_refreshes_screen(self):
+        """解像度・出力が変わったら取得し直して座標系も更新する。"""
+        link = f.Link(io.BytesIO(b''), None, 1,
+                      screen={'name': 'old', 'width': 800, 'height': 600,
+                              'x': 0, 'y': 0, 'capture': 'grim'})
+        refreshed = {'name': 'screen', 'width': 1280, 'height': 720,
+                     'x': 0, 'y': 0, 'capture': 'maim'}
+        error = f.sp.CalledProcessError(1, ['grim'])
+        with patch.object(f, 'monitor', return_value=refreshed), \
+                patch.object(f.sp, 'check_output', side_effect=[error, JPEG]) as capture:
+            f.stream(self.channel, link, link.screen, self.args, self.stats)
+        self.assertEqual(link.reason, 'ack')
+        self.assertEqual(link.screen, refreshed)
+        command = capture.call_args_list[1][0][0]
+        self.assertEqual(command[0], 'maim')
+        self.assertEqual(command[command.index('-g') + 1], '1280x720+0+0')
 
     def test_broken_jpeg_is_capture(self):
         link = f.Link(io.BytesIO(b''), None, 1)

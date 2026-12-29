@@ -29,6 +29,8 @@ SCAN_WAIT = 1.0
 SCAN_INTERVAL = 1.0
 PROBE_WAIT = 0.5
 RETRY_WAIT = 1.0
+CAPTURE_RETRIES = 2
+CAPTURE_RETRY_WAIT = 0.15
 RETRY_REASONS = frozenset({'eof', 'peer', 'ack', 'write'})
 EXIT_ENV = 1
 EXIT_LINK = 2
@@ -817,6 +819,14 @@ def await_code(args, candidates):
                 emit_code(candidates)
 
 
+def refresh_capture_output(output, args):
+    """取得に失敗したとき、出力と解像度を読み直す。失敗なら元の設定を使う。"""
+    try:
+        return monitor(args.output)
+    except SystemExit:
+        return output
+
+
 def stream(channel, link, output, args, stats):
     """受信確認のたびに 1 枚送る。停止理由を link に残して戻る。"""
     sent_at = 0.0
@@ -835,14 +845,27 @@ def stream(channel, link, output, args, stats):
                 stats.ack_received(time.monotonic() - sent_at)
             link.ready.clear()
             first = False
-            started = time.monotonic()
-            try:
-                data = sp.check_output(
-                    capture_command(output, args), timeout=args.capture_timeout)
-                payload = frame(data)
-            except (sp.TimeoutExpired, sp.CalledProcessError, OSError, ValueError):
-                link.fail('capture')
-                return
+            attempts = 0
+            while True:
+                started = time.monotonic()
+                try:
+                    data = sp.check_output(
+                        capture_command(output, args), timeout=args.capture_timeout)
+                    payload = frame(data)
+                except (sp.TimeoutExpired, sp.CalledProcessError, OSError, ValueError):
+                    attempts += 1
+                    if attempts > CAPTURE_RETRIES:
+                        link.fail('capture')
+                        return
+                    if attempts == 1:
+                        refreshed = refresh_capture_output(output, args)
+                        if refreshed is not output:
+                            output = refreshed
+                            link.screen = output
+                    if link.stop.wait(CAPTURE_RETRY_WAIT):
+                        return
+                    continue
+                break
             stats.frame_sent(time.monotonic() - started)
             sent_at = time.monotonic()
             try:

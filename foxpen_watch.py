@@ -16,6 +16,8 @@ PYTHON = os.environ.get('FOXPEN_GUI_PYTHON') or sys.executable
 SESSION_KEYS = ('WAYLAND_DISPLAY', 'DISPLAY', 'XAUTHORITY', 'NIRI_SOCKET',
                 'HYPRLAND_INSTANCE_SIGNATURE', 'SWAYSOCK', 'XDG_RUNTIME_DIR',
                 'DBUS_SESSION_BUS_ADDRESS', 'XDG_SESSION_TYPE')
+WAYLAND_KEYS = ('WAYLAND_DISPLAY', 'NIRI_SOCKET',
+                'HYPRLAND_INSTANCE_SIGNATURE', 'SWAYSOCK')
 COMPOSITORS = {'niri', 'Hyprland', 'sway', 'gnome-shell', 'kwin_wayland',
                'Xorg', 'Xwayland', 'weston', 'plasmashell', 'ksmserver'}
 
@@ -49,18 +51,33 @@ def gui_running():
     return False
 
 
-def session_env():
-    """GUI を起動するための環境。systemd から空ならデスクトップから拾う。"""
-    env = os.environ.copy()
-    env.setdefault('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')
-    if env.get('WAYLAND_DISPLAY') or env.get('DISPLAY'):
-        return env
+def session_kind(values):
+    """環境変数から Wayland / X11 を判定する。"""
+    if any(values.get(key) for key in WAYLAND_KEYS):
+        return 'wayland'
+    if values.get('DISPLAY'):
+        return 'x11'
+    return None
+
+
+def preferred_session_kind(env):
+    """GUI を起動するプロセスの環境から、使う表示方式を決める。"""
+    if env.get('WAYLAND_DISPLAY') or env.get('XDG_SESSION_TYPE') == 'wayland':
+        return 'wayland'
+    if any(env.get(key) for key in WAYLAND_KEYS[1:]):
+        return 'wayland'
+    if env.get('DISPLAY'):
+        return 'x11'
+    return None
+
+
+def session_candidates():
+    """デスクトッププロセスの環境から、GUI に渡せる変数を集める。"""
+    candidates = []
     try:
         entries = os.listdir('/proc')
     except OSError:
-        return env
-    wayland = None
-    x11 = None
+        return candidates
     for entry in entries:
         if not entry.isdigit():
             continue
@@ -79,18 +96,39 @@ def session_env():
             key = key.decode('utf-8', 'replace')
             if key in SESSION_KEYS:
                 found[key] = value.decode('utf-8', 'replace')
-        if found.get('WAYLAND_DISPLAY'):
-            if wayland is None or comm in COMPOSITORS:
-                wayland = found
-        elif found.get('DISPLAY'):
-            if x11 is None or comm in COMPOSITORS:
-                x11 = found
-    chosen = wayland or x11
-    if chosen is not None:
+        if found:
+            candidates.append((comm, found))
+    return candidates
+
+
+def merge_session_env(env, candidates):
+    """足りない表示環境を補う。既存の値と表示方式は変えない。"""
+    kind = preferred_session_kind(env)
+    if kind is None:
+        kinds = {session_kind(values) for _, values in candidates}
+        if 'wayland' in kinds:
+            kind = 'wayland'
+        elif 'x11' in kinds:
+            kind = 'x11'
+    if kind is None:
+        return env
+    matches = [(comm, values) for comm, values in candidates
+               if session_kind(values) == kind]
+    matches.sort(key=lambda item: (
+        0 if item[0] in COMPOSITORS else 1,
+        -sum(1 for key in SESSION_KEYS if item[1].get(key))))
+    for _, values in matches:
         for key in SESSION_KEYS:
-            if key in chosen:
-                env.setdefault(key, chosen[key])
+            if not env.get(key) and values.get(key):
+                env[key] = values[key]
     return env
+
+
+def session_env():
+    """GUI を起動するための環境。空の変数は実行中のデスクトップから補う。"""
+    env = os.environ.copy()
+    env.setdefault('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')
+    return merge_session_env(env, session_candidates())
 
 
 def launch():

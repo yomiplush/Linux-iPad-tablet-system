@@ -1,5 +1,6 @@
 """配布用のシェルスクリプトを、実システムを変えずに検証する。"""
 import os
+import re
 import stat
 import subprocess
 import tempfile
@@ -97,6 +98,9 @@ class AppRunTests(unittest.TestCase):
 
 class BuildAppImageTests(unittest.TestCase):
     def test_checksum_file_can_verify_downloaded_name(self):
+        version = re.search(
+            r'displayVersion: "([^"]+)"',
+            (ROOT / 'FoxPen.swiftpm/Package.swift').read_text()).group(1)
         with tempfile.TemporaryDirectory() as tmp:
             tool = Path(tmp) / 'fake-appimagetool'
             tool.write_text(
@@ -116,7 +120,7 @@ class BuildAppImageTests(unittest.TestCase):
                 ['/bin/bash', str(ROOT / 'scripts/build-appimage.sh')],
                 env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
-            image = outdir / 'FoxPen-USB-0.8.0-x86_64.AppImage'
+            image = outdir / f'FoxPen-USB-{version}-x86_64.AppImage'
             self.assertEqual(image.read_bytes(), b'FAKE-APPIMAGE')
             checksum = (outdir / (image.name + '.sha256')).read_text()
             self.assertEqual(

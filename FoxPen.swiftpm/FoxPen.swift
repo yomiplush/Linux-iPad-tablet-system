@@ -493,7 +493,7 @@ struct DisplayTransform: Equatable {
         if abs(result.scale - 2.5) > 1e-4 {
             return false
         }
-        let expectedRotation = Self.normalizedAngle(0.4 + 0.25 - rotationDeadzone)
+        let expectedRotation = Self.normalizedAngle(0.4 + 0.25 - Self.rotationDeadzone)
         if abs(result.rotation - expectedRotation) > 1e-4 {
             return false
         }
@@ -790,9 +790,10 @@ final class PressurePadView: UIView {
     }
 }
 
-struct PressureTestSection: View {
-    @ObservedObject var calibration: PressureCalibration
+struct PressureTestView: View {
     @ObservedObject var settings: FoxPenSettings
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var calibration = PressureCalibration()
     @State private var message: String?
 
     private var curve: PressureCurve {
@@ -809,58 +810,75 @@ struct PressureTestSection: View {
     }
 
     var body: some View {
-        Section("筆圧テスト・自動調整") {
-            Text("下の枠の中で Apple Pencil を軽く→強く動かします。観測した最小・最大から反応範囲を自動設定できます。このテストは PC に送られません。")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            PressurePad(onSample: { calibration.record($0) },
-                        onEnd: { calibration.end() })
-                .frame(height: 112)
-                .background(RoundedRectangle(cornerRadius: 10)
-                    .fill(Color.accentColor.opacity(0.08)))
-                .overlay(RoundedRectangle(cornerRadius: 10)
-                    .stroke(Color.secondary.opacity(0.35), lineWidth: 1)
-                    .allowsHitTesting(false))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-            HStack {
-                Text("観測範囲")
-                Spacer()
-                Text(rangeText)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            }
-            HStack {
-                Text("現在")
-                Spacer()
-                Text("力 \(percent(snapshot.current))% → 送る筆圧 \(percent(curve.map(snapshot.current)))%")
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            }
-            ProgressView(value: curve.map(snapshot.current))
-            HStack {
-                Button("この範囲で自動調整") {
-                    guard let range = calibration.autoRange else {
-                        message = "軽い力から強い力まで、差を 8% 以上つけて試してください。"
-                        return
+        NavigationStack {
+            GeometryReader { geo in
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("下の枠の中で Apple Pencil を軽く→強く動かします。観測した最小・最大から反応範囲を自動設定できます。このテストは PC に送られません。USB-C の Apple Pencil は筆圧非対応です。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    PressurePad(onSample: { calibration.record($0) },
+                                onEnd: { calibration.end() })
+                        .frame(height: min(max(140, geo.size.height * 0.32), 260))
+                        .background(RoundedRectangle(cornerRadius: 10)
+                            .fill(Color.accentColor.opacity(0.08)))
+                        .overlay(RoundedRectangle(cornerRadius: 10)
+                            .stroke(Color.secondary.opacity(0.35), lineWidth: 1)
+                            .allowsHitTesting(false))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    HStack {
+                        Text("観測範囲")
+                        Spacer()
+                        Text(rangeText)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
                     }
-                    if settings.applyPressureRange(low: range.low, high: range.high) {
-                        message = "反応開始 \(percent(range.low))%、最大 \(percent(range.high))% に設定しました。"
-                    } else {
-                        message = "範囲が不正なため設定できませんでした。"
+                    HStack {
+                        Text("現在")
+                        Spacer()
+                        Text("力 \(percent(snapshot.current))% → 送る筆圧 \(percent(curve.map(snapshot.current)))%")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
                     }
+                    ProgressView(value: curve.map(snapshot.current))
+                    HStack {
+                        Button("この範囲で自動調整") {
+                            guard let range = calibration.autoRange else {
+                                message = "軽い力から強い力まで、差を 8% 以上つけて試してください。"
+                                return
+                            }
+                            if settings.applyPressureRange(low: range.low, high: range.high) {
+                                message = "反応開始 \(percent(range.low))%、最大 \(percent(range.high))% に設定しました。"
+                            } else {
+                                message = "範囲が不正なため設定できませんでした。"
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(snapshot.sampleCount == 0)
+                        Spacer()
+                        Button("クリア") {
+                            calibration.clear()
+                            message = nil
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(snapshot.sampleCount == 0)
+                    }
+                    if let message = message {
+                        Text(message)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
                 }
-                .disabled(snapshot.sampleCount == 0)
-                Spacer()
-                Button("クリア") {
-                    calibration.clear()
-                    message = nil
-                }
-                .disabled(snapshot.sampleCount == 0)
+                .padding()
+                .frame(maxWidth: .infinity, maxHeight: .infinity,
+                       alignment: .topLeading)
             }
-            if let message = message {
-                Text(message)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+            .navigationTitle("筆圧テスト・自動調整")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("閉じる") { dismiss() }
+                }
             }
         }
     }
@@ -874,7 +892,7 @@ struct FoxPenSettingsView: View {
     @ObservedObject var link: FoxPenLink
     @ObservedObject var settings: FoxPenSettings
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var calibration = PressureCalibration()
+    @State private var showPressureTest = false
     @State private var diagnostics: [FoxPenDiagnostic] = []
 
     private var zoomBinding: Binding<CGFloat> {
@@ -952,9 +970,15 @@ struct FoxPenSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                PressureTestSection(calibration: calibration, settings: settings)
-
                 Section("筆圧調整") {
+                    Button {
+                        showPressureTest = true
+                    } label: {
+                        Label("筆圧テスト・自動調整", systemImage: "pencil")
+                    }
+                    Text("テストの観測範囲から自動で反応範囲を設定できます。下のスライダーとカーブで手動調整もできます。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                     PressureCurveGraph(curve: curve)
                     Text("横軸: 押す力 / 縦軸: PC に送る筆圧")
                         .font(.caption)
@@ -1088,6 +1112,10 @@ struct FoxPenSettingsView: View {
             }
             .onAppear {
                 runSelfCheck()
+            }
+            .fullScreenCover(isPresented: $showPressureTest) {
+                PressureTestView(settings: settings)
+                    .preferredColorScheme(.dark)
             }
         }
     }
@@ -1622,6 +1650,7 @@ final class FoxPenLink: ObservableObject {
     }
 
     func retryBind() {
+        listeningEnabled = true
         attempts = 0
         needsRetry = false
         autoRetryDelay = 2
