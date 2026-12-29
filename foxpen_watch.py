@@ -18,6 +18,13 @@ SESSION_KEYS = ('WAYLAND_DISPLAY', 'DISPLAY', 'XAUTHORITY', 'NIRI_SOCKET',
                 'DBUS_SESSION_BUS_ADDRESS', 'XDG_SESSION_TYPE')
 WAYLAND_KEYS = ('WAYLAND_DISPLAY', 'NIRI_SOCKET',
                 'HYPRLAND_INSTANCE_SIGNATURE', 'SWAYSOCK')
+WAYLAND_SESSION_KEYS = WAYLAND_KEYS + (
+    'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_SESSION_TYPE')
+X11_SESSION_KEYS = ('DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR',
+                    'DBUS_SESSION_BUS_ADDRESS', 'XDG_SESSION_TYPE')
+# Xwayland の WAYLAND_DISPLAY は Xwayland 専用の内部ソケット（xwls-*）で、
+# 通常のWaylandクライアントを起動するための表示先ではない。
+WAYLAND_SOURCE_BLOCK = {'Xwayland'}
 COMPOSITORS = {'niri', 'Hyprland', 'sway', 'gnome-shell', 'kwin_wayland',
                'Xorg', 'Xwayland', 'weston', 'plasmashell', 'ksmserver'}
 
@@ -112,13 +119,20 @@ def merge_session_env(env, candidates):
             kind = 'x11'
     if kind is None:
         return env
-    matches = [(comm, values) for comm, values in candidates
-               if session_kind(values) == kind]
+    if kind == 'wayland':
+        keys = WAYLAND_SESSION_KEYS
+        matches = [(comm, values) for comm, values in candidates
+                   if comm not in WAYLAND_SOURCE_BLOCK
+                   and session_kind(values) == 'wayland']
+    else:
+        keys = X11_SESSION_KEYS
+        matches = [(comm, values) for comm, values in candidates
+                   if session_kind(values) == 'x11']
     matches.sort(key=lambda item: (
         0 if item[0] in COMPOSITORS else 1,
-        -sum(1 for key in SESSION_KEYS if item[1].get(key))))
+        -sum(1 for key in keys if item[1].get(key))))
     for _, values in matches:
-        for key in SESSION_KEYS:
+        for key in keys:
             if not env.get(key) and values.get(key):
                 env[key] = values[key]
     return env

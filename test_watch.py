@@ -69,6 +69,33 @@ class SessionEnvironmentTests(unittest.TestCase):
         self.assertEqual(env['XAUTHORITY'], '/home/user/.Xauthority')
         self.assertEqual(env['XDG_RUNTIME_DIR'], f'/run/user/{os.getuid()}')
 
+    def test_wayland_environment_ignores_xwayland_private_display(self):
+        env = {}
+        candidates = [
+            ('Xwayland', {'WAYLAND_DISPLAY': 'xwls-1',
+                          'NIRI_SOCKET': '/run/user/1000/niri.sock',
+                          'DISPLAY': ':0',
+                          'XDG_SESSION_TYPE': 'wayland',
+                          'XDG_RUNTIME_DIR': '/run/user/1000'}),
+            ('krita', {'WAYLAND_DISPLAY': 'wayland-1',
+                       'NIRI_SOCKET': '/run/user/1000/niri.sock',
+                       'DISPLAY': ':0',
+                       'XDG_SESSION_TYPE': 'wayland',
+                       'XDG_RUNTIME_DIR': '/run/user/1000'}),
+            ('gsr-ui', {'WAYLAND_DISPLAY': 'wayland-1',
+                        'NIRI_SOCKET': '/run/user/1000/niri.sock',
+                        'DISPLAY': ':0',
+                        'XDG_SESSION_TYPE': 'wayland',
+                        'XDG_RUNTIME_DIR': '/run/user/1000',
+                        'XAUTHORITY': '/run/flatpak/Xauthority'}),
+        ]
+        w.merge_session_env(env, candidates)
+        self.assertEqual(env['WAYLAND_DISPLAY'], 'wayland-1')
+        self.assertEqual(env['NIRI_SOCKET'], '/run/user/1000/niri.sock')
+        self.assertEqual(env['XDG_SESSION_TYPE'], 'wayland')
+        self.assertNotIn('DISPLAY', env)
+        self.assertNotIn('XAUTHORITY', env)
+
 
 if __name__ == '__main__':
     unittest.main()
