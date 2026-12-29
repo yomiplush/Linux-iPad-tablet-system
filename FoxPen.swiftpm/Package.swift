@@ -3,11 +3,11 @@ import PackageDescription
 import AppleProductTypes
 let package = Package(
     name: "FoxPen",
-    platforms: [.iOS("17.0")],
+    platforms: [.iOS("16.0")],
     products: [
         .iOSApplication(name: "FoxPen", targets: ["AppModule"],
             bundleIdentifier: "dev.yomiplush.foxpen", teamIdentifier: "",
-            displayVersion: "0.9.0", bundleVersion: "15",
+            displayVersion: "0.10.0", bundleVersion: "16",
             // appIcon は指定しない（Playgrounds の版によって PlaceholderIcon の
             // メンバー名が変わるため。既定のアイコンになる）。
             accentColor: .presetColor(.orange),

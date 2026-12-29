@@ -5,9 +5,10 @@ import Darwin
 import Foundation
 import QuartzCore
 
-let foxPenVersion = "0.9.0"
+let foxPenVersion = "0.10.0"
 
-// FoxPen 0.9.0 — USB ミラー専用。
+// FoxPen 0.10.0 — USB ミラー専用。
+// iPadOS 16 以降の iPad 全機種を対象にする。
 // Wi-Fi と拡張（2 台目の出力）は 0.5 で試作し、0.6 で削除した。
 // 画面は SwiftUI で描き、ペン入力だけを透明な UIView で拾う。
 // 0.5.1 の UIKit 直置きは Swift Playgrounds の App Preview で
@@ -70,10 +71,16 @@ struct FoxPenConfig: Equatable {
     var threeFingerRedo: Bool = true
     var palmRejection: Bool = true
     var palmRadius: Double = 30.0
+    /// 汎用スタイラスや指を1本でも描画に使う。Apple Pencil は常に即時描画。
+    var genericStylus: Bool = false
     var pressureLow: Double = 0.0
     var pressureHigh: Double = 1.0
     var pressureGamma: Double = 1.0
     var pressureStrength: Double = 1.0
+    /// 筆圧を取得できないペンに送る固定の筆圧。
+    var pressureFallback: Double = 0.5
+    /// MaxForce > 0 でも筆圧を無視する（筆圧非対応・不安定なペン向け）。
+    var fixedPressureOnly: Bool = false
 
     var pressureCurve: PressureCurve {
         PressureCurve(low: pressureLow, high: pressureHigh,
@@ -107,6 +114,8 @@ struct FoxPenConfig: Equatable {
         fix(&next.pressureHigh, 0.1...1.0, fallback: 1, label: "筆圧の最大")
         fix(&next.pressureGamma, 0.3...3.0, fallback: 1, label: "筆圧カーブ")
         fix(&next.pressureStrength, 0.25...1.0, fallback: 1, label: "筆圧の強さ")
+        fix(&next.pressureFallback, 0.05...1.0, fallback: 0.5,
+            label: "筆圧が取れないペンの強さ")
         if next.pressureHigh < next.pressureLow + 0.08 {
             next.pressureHigh = min(1, next.pressureLow + 0.08)
             if !repairs.contains("筆圧の範囲") { repairs.append("筆圧の範囲") }
@@ -131,10 +140,13 @@ final class FoxPenSettings: ObservableObject {
         static let threeFingerRedo = "foxpen.threeFingerRedo"
         static let palmRejection = "foxpen.palmRejection"
         static let palmRadius = "foxpen.palmRadius"
+        static let genericStylus = "foxpen.genericStylus"
         static let pressureLow = "foxpen.pressureLow"
         static let pressureHigh = "foxpen.pressureHigh"
         static let pressureGamma = "foxpen.pressureGamma"
         static let pressureStrength = "foxpen.pressureStrength"
+        static let pressureFallback = "foxpen.pressureFallback"
+        static let fixedPressureOnly = "foxpen.fixedPressureOnly"
     }
 
     private let defaults: UserDefaults
@@ -157,12 +169,18 @@ final class FoxPenSettings: ObservableObject {
         loaded.palmRejection = Self.boolValue(defaults, Key.palmRejection,
                                               loaded.palmRejection)
         loaded.palmRadius = Self.doubleValue(defaults, Key.palmRadius, loaded.palmRadius)
+        loaded.genericStylus = Self.boolValue(defaults, Key.genericStylus,
+                                              loaded.genericStylus)
         loaded.pressureLow = Self.doubleValue(defaults, Key.pressureLow, loaded.pressureLow)
         loaded.pressureHigh = Self.doubleValue(defaults, Key.pressureHigh, loaded.pressureHigh)
         loaded.pressureGamma = Self.doubleValue(defaults, Key.pressureGamma,
                                                 loaded.pressureGamma)
         loaded.pressureStrength = Self.doubleValue(defaults, Key.pressureStrength,
                                                    loaded.pressureStrength)
+        loaded.pressureFallback = Self.doubleValue(defaults, Key.pressureFallback,
+                                                   loaded.pressureFallback)
+        loaded.fixedPressureOnly = Self.boolValue(defaults, Key.fixedPressureOnly,
+                                                  loaded.fixedPressureOnly)
 
         let checked = loaded.sanitized()
         self.config = checked.config
@@ -189,10 +207,13 @@ final class FoxPenSettings: ObservableObject {
         defaults.set(config.threeFingerRedo, forKey: Key.threeFingerRedo)
         defaults.set(config.palmRejection, forKey: Key.palmRejection)
         defaults.set(config.palmRadius, forKey: Key.palmRadius)
+        defaults.set(config.genericStylus, forKey: Key.genericStylus)
         defaults.set(config.pressureLow, forKey: Key.pressureLow)
         defaults.set(config.pressureHigh, forKey: Key.pressureHigh)
         defaults.set(config.pressureGamma, forKey: Key.pressureGamma)
         defaults.set(config.pressureStrength, forKey: Key.pressureStrength)
+        defaults.set(config.pressureFallback, forKey: Key.pressureFallback)
+        defaults.set(config.fixedPressureOnly, forKey: Key.fixedPressureOnly)
     }
 
     private static func doubleValue(_ defaults: UserDefaults, _ key: String,
@@ -256,6 +277,8 @@ final class FoxPenSettings: ObservableObject {
         next.pressureHigh = 1
         next.pressureGamma = 1
         next.pressureStrength = 1
+        next.pressureFallback = 0.5
+        next.fixedPressureOnly = false
         config = next
     }
 
@@ -654,7 +677,7 @@ struct ContentView: View {
             UIApplication.shared.isIdleTimerDisabled = false
             link.pause()
         }
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: scenePhase) { phase in
             UIApplication.shared.isIdleTimerDisabled = (phase == .active)
             if phase == .active {
                 link.resume()
@@ -813,9 +836,14 @@ struct PressureTestView: View {
         NavigationStack {
             GeometryReader { geo in
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("下の枠の中で Apple Pencil を軽く→強く動かします。観測した最小・最大から反応範囲を自動設定できます。このテストは PC に送られません。USB-C の Apple Pencil は筆圧非対応です。")
+                    Text("下の枠の中で Apple Pencil を軽く→強く動かします。観測した最小・最大から反応範囲を自動設定できます。このテストは PC に送られません。USB-C の Apple Pencil など筆圧非対応のペンは、このテストでは値が取れず、描画には設定の固定筆圧を使います。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                    if settings.config.fixedPressureOnly {
+                        Label("「常に固定筆圧で描く」がオンです。このテストの値はカーブの確認用で、実際の描画には固定筆圧が使われます。", systemImage: "info.circle")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                    }
                     PressurePad(onSample: { calibration.record($0) },
                                 onEnd: { calibration.end() })
                         .frame(height: min(max(140, geo.size.height * 0.32), 260))
@@ -965,7 +993,7 @@ struct FoxPenSettingsView: View {
                         link.resetView()
                     }
                     .disabled(link.display.isIdentity)
-                    Text("回転・拡大・移動は iPad の表示だけに反映され、PC の画面は変わりません。回転中も Apple Pencil の座標は PC 側で同じ位置に戻して送ります。")
+                    Text("回転・拡大・移動は iPad の表示だけに反映され、PC の画面は変わりません。回転中もペンの座標は PC 側で同じ位置に戻して送ります。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -1023,10 +1051,25 @@ struct FoxPenSettingsView: View {
                         }
                         Slider(value: pressureHighBinding, in: 0.1...1.0)
                     }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("筆圧が取れないペンの強さ")
+                            Spacer()
+                            Text("\(percent(settings.config.pressureFallback))%")
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        Slider(value: $settings.config.pressureFallback, in: 0.05...1.0)
+                    }
+                    Toggle("常に固定筆圧で描く（筆圧を使わない）",
+                           isOn: $settings.config.fixedPressureOnly)
+                    Text("USB-C の Apple Pencil や筆圧を送らない汎用スタイラスでは、筆圧カーブを通さずこの固定値を使います。筆圧の判定が不安定なときは「常に固定筆圧で描く」をオンにします。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                     Button("筆圧をリセット") {
                         settings.resetPressure()
                     }
-                    Text("自動調整のあと、カーブと強さで好みに合わせられます。PC 側の --gamma も同時に掛かるので、通常は PC 側を 1.0 のままにします。")
+                    Text("自動調整のあと、カーブと強さで好みに合わせられます。PC 側の --gamma も同時に掛かるので、通常は PC 側を 1.0 のままにします。固定筆圧にも PC 側の --gamma が掛かります。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -1035,6 +1078,13 @@ struct FoxPenSettingsView: View {
                     Toggle("2本指タップで元に戻す（Ctrl+Z）", isOn: $settings.config.twoFingerUndo)
                     Toggle("3本指タップでやり直す（Ctrl+Shift+Z）", isOn: $settings.config.threeFingerRedo)
                     Text("タップは PC の仮想キーボードでショートカットを送ります。PC 側も FoxPen 0.8.0 以降にし、Krita など入力先のウィンドウを前面にしてください。古い PC のままならタップ操作をオフにします。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("汎用スタイラス") {
+                    Toggle("1本指でも描く", isOn: $settings.config.genericStylus)
+                    Text("Apple Pencil はこの設定に関係なく即時に描けます。汎用スタイラスや、iPadOS が指として届けるペンで描くときはオンにします。オフのときは指を表示操作だけに使います。オンでも2本指の拡大・回転・タップは使えます。描き始めは2本指操作と区別するため少し遅れ、2本目の指を遅れて置くと短い線が残ることがあります。手のひらを置く場合は、下のパームリジェクションをオンにしてください。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -1052,7 +1102,7 @@ struct FoxPenSettingsView: View {
                         Slider(value: $settings.config.palmRadius, in: 18...60, step: 1)
                             .disabled(!settings.config.palmRejection)
                     }
-                    Text("Apple Pencil が触れている間は指の操作を止め、ペンの描画だけを受け付けます。大きな接触は手のひらとして無視します。判定サイズを大きくすると手のひらと判定されにくくなります。")
+                    Text("Apple Pencil が触れている間は指の操作を止め、ペンの描画だけを受け付けます。大きな接触は手のひらとして無視します。汎用スタイラスの1本指描画でも、オンのときは手のひら判定の接触を無視し、描画を続けます。判定サイズを大きくすると手のひらと判定されにくくなります。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -1159,6 +1209,7 @@ struct PenLayer: UIViewRepresentable {
             view.interactionSerial = interactionSerial
             view.resetInteractionState()
         }
+        view.settingsDidChange()
     }
 }
 
@@ -1169,6 +1220,13 @@ final class PenView: UIView {
 
     private var pen: UITouch?
     private var last = CGPoint.zero
+
+    private var genericTouch: UITouch?
+    private var genericLast = CGPoint.zero
+    private var genericCandidate: UITouch?
+    private var genericSamples: [(point: CGPoint, pressure: Double)] = []
+    private var genericStartWork: DispatchWorkItem?
+    private var genericStartGeneration = 0
 
     private var fingers: [UITouch] = []
     private var palmTouches = Set<UITouch>()
@@ -1185,8 +1243,18 @@ final class PenView: UIView {
     private var transformStartAngle: CGFloat = 0
     private var transformCanRotate = false
 
+    /// 1本指描画を始めるまでの待ち時間。2本指操作との誤判定を減らす。
+    private static let genericStartDelay = DispatchTimeInterval.milliseconds(80)
+
     private var config: FoxPenConfig {
         settings?.config ?? FoxPenConfig()
+    }
+
+    /// 設定が変わったとき。1本指描画を切ったら進行中の指入力を終える。
+    func settingsDidChange() {
+        guard !config.genericStylus else { return }
+        cancelGenericCandidate()
+        endGenericTouch()
     }
 
     override func layoutSubviews() {
@@ -1203,6 +1271,8 @@ final class PenView: UIView {
         if pen == nil,
            let touch = touches.first(where: { $0.type == .pencil }),
            point(touch) != nil {
+            cancelGenericCandidate()
+            endGenericTouch()
             pen = touch
             startedPen = true
             emit(touch)
@@ -1225,11 +1295,15 @@ final class PenView: UIView {
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         if let touch = pen, touches.contains(touch) { lift() }
+        if let touch = genericTouch, touches.contains(touch) { endGenericTouch() }
+        if let touch = genericCandidate, touches.contains(touch) { cancelGenericCandidate() }
         fingerEnded(touches)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         if let touch = pen, touches.contains(touch) { lift() }
+        if let touch = genericTouch, touches.contains(touch) { endGenericTouch() }
+        if let touch = genericCandidate, touches.contains(touch) { cancelGenericCandidate() }
         fingerCancelled(touches)
     }
 
@@ -1237,6 +1311,8 @@ final class PenView: UIView {
     func resetInteractionState() {
         pen = nil
         palmTouches.removeAll()
+        cancelGenericCandidate()
+        endGenericTouch(sendLift: false)
         resetFingerTracking()
     }
 
@@ -1246,27 +1322,46 @@ final class PenView: UIView {
         let direct = touches.filter { $0.type == .direct }
         guard !direct.isEmpty else { return }
         let cfg = config
+        var usable = direct
         if cfg.palmRejection {
             for touch in direct where isPalm(touch) {
                 palmTouches.insert(touch)
             }
-            if pen != nil || !palmTouches.isEmpty {
+            usable = direct.filter { !palmTouches.contains($0) }
+            if pen != nil {
+                cancelFingerGesture()
+                return
+            }
+            if !cfg.genericStylus && !palmTouches.isEmpty {
                 cancelFingerGesture()
                 return
             }
         }
+        guard !usable.isEmpty else { return }
+
         if fingers.isEmpty { startFingerSequence() }
-        for touch in direct where !fingers.contains(where: { $0 === touch }) {
+        for touch in usable where !fingers.contains(where: { $0 === touch }) {
             fingers.append(touch)
             fingerStarts[touch] = touch.location(in: self)
         }
         maxFingers = max(maxFingers, fingers.count)
         if pen != nil { transformSuppressed = true }
+
+        if fingers.count > 1 {
+            cancelGenericCandidate()
+            endGenericTouch()
+        }
+
         if fingers.count >= 3 {
             transformActive = false
             transformBasisReady = false
         } else if fingers.count == 2, maxFingers <= 2, !transformSuppressed {
             beginTransform()
+        }
+
+        if fingers.count == 1, maxFingers == 1, pen == nil,
+           cfg.genericStylus, genericTouch == nil, genericCandidate == nil {
+            scheduleGenericStart(for: fingers[0])
         }
     }
 
@@ -1300,12 +1395,54 @@ final class PenView: UIView {
             for touch in fingers where isPalm(touch) {
                 palmTouches.insert(touch)
             }
-            if pen != nil || !palmTouches.isEmpty {
+            if pen != nil {
+                cancelFingerGesture()
+                return
+            }
+            if cfg.genericStylus {
+                let nowPalm = fingers.filter { palmTouches.contains($0) }
+                if !nowPalm.isEmpty {
+                    gestureMoved = true
+                    for touch in nowPalm {
+                        if genericCandidate === touch { cancelGenericCandidate() }
+                        if genericTouch === touch { endGenericTouch() }
+                    }
+                    fingers.removeAll { touch in
+                        nowPalm.contains { $0 === touch }
+                    }
+                    for touch in nowPalm {
+                        fingerStarts.removeValue(forKey: touch)
+                    }
+                    if fingers.count < 2 {
+                        transformActive = false
+                        transformBasisReady = false
+                    }
+                    if fingers.isEmpty {
+                        finishFingers()
+                        return
+                    }
+                }
+            } else if !palmTouches.isEmpty {
                 cancelFingerGesture()
                 return
             }
         }
         if pen != nil { transformSuppressed = true }
+
+        if let candidate = genericCandidate,
+           let touch = direct.first(where: { $0 === candidate }) {
+            if let samplePoint = point(touch) {
+                genericSamples.append((point: samplePoint,
+                                       pressure: pressureValue(for: touch)))
+            } else {
+                cancelGenericCandidate()
+            }
+        }
+        if let generic = genericTouch,
+           let touch = direct.first(where: { $0 === generic }) {
+            emitGeneric(touch)
+        }
+
         for touch in direct where fingers.contains(where: { $0 === touch }) {
             guard let start = fingerStarts[touch] else { continue }
             let current = touch.location(in: self)
@@ -1397,6 +1534,8 @@ final class PenView: UIView {
     }
 
     private func cancelFingerGesture() {
+        cancelGenericCandidate()
+        endGenericTouch()
         fingers.removeAll()
         fingerStarts.removeAll()
         firstFingerAt = 0
@@ -1409,7 +1548,8 @@ final class PenView: UIView {
     private func finishFingers() {
         let cfg = config
         let elapsed = Date().timeIntervalSinceReferenceDate - firstFingerAt
-        let suppressed = cfg.palmRejection && (pen != nil || !palmTouches.isEmpty)
+        let suppressed = cfg.palmRejection
+            && (pen != nil || (!cfg.genericStylus && !palmTouches.isEmpty))
         if !suppressed, !gestureMoved, elapsed < 0.7 {
             if maxFingers == 2, cfg.twoFingerUndo {
                 link?.sendUndo()
@@ -1421,6 +1561,8 @@ final class PenView: UIView {
     }
 
     private func resetFingerTracking() {
+        cancelGenericCandidate()
+        endGenericTouch()
         fingers.removeAll()
         fingerStarts.removeAll()
         firstFingerAt = 0
@@ -1433,6 +1575,84 @@ final class PenView: UIView {
 
     private func isPalm(_ touch: UITouch) -> Bool {
         touch.type == .direct && Double(touch.majorRadius) > config.palmRadius
+    }
+
+    // MARK: 汎用スタイラス（1本指描画）
+
+    /// 1本指の接触をいったん保留し、2本目の指が来なければ描き始める。
+    private func scheduleGenericStart(for touch: UITouch) {
+        guard genericTouch == nil, genericCandidate == nil,
+              config.genericStylus, pen == nil,
+              let samplePoint = point(touch) else { return }
+        genericCandidate = touch
+        genericSamples = [(point: samplePoint, pressure: pressureValue(for: touch))]
+        genericStartGeneration &+= 1
+        let generation = genericStartGeneration
+        let work = DispatchWorkItem { [weak self, weak touch] in
+            guard let self = self, let touch = touch else { return }
+            guard generation == self.genericStartGeneration,
+                  self.genericCandidate === touch else { return }
+            guard self.config.genericStylus, self.pen == nil,
+                  self.fingers.count == 1, self.maxFingers == 1,
+                  self.fingers[0] === touch else {
+                if generation == self.genericStartGeneration {
+                    self.cancelGenericCandidate()
+                }
+                return
+            }
+            self.startGenericStroke(for: touch)
+        }
+        genericStartWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.genericStartDelay,
+                                      execute: work)
+    }
+
+    private func cancelGenericCandidate() {
+        genericStartGeneration &+= 1
+        genericStartWork?.cancel()
+        genericStartWork = nil
+        genericCandidate = nil
+        genericSamples.removeAll(keepingCapacity: true)
+    }
+
+    private func startGenericStroke(for touch: UITouch) {
+        let samples = genericSamples
+        cancelGenericCandidate()
+        guard !samples.isEmpty else { return }
+        genericTouch = touch
+        gestureMoved = true
+        for sample in samples {
+            genericLast = sample.point
+            link?.sendPoint(sample.point, pressure: CGFloat(sample.pressure))
+        }
+    }
+
+    private func emitGeneric(_ touch: UITouch) {
+        guard genericTouch === touch else { return }
+        guard let point = point(touch) else {
+            endGenericTouch()
+            return
+        }
+        genericLast = point
+        link?.sendPoint(point, pressure: CGFloat(pressureValue(for: touch)))
+    }
+
+    private func endGenericTouch(sendLift: Bool = true) {
+        guard genericTouch != nil else { return }
+        genericTouch = nil
+        if sendLift { link?.sendLift(genericLast) }
+    }
+
+    /// 筆圧が取れないペンは固定値。固定筆圧モードでは常に固定値を使う。
+    private func pressureValue(for touch: UITouch) -> Double {
+        let fallback = min(max(config.pressureFallback, 0), 1)
+        guard !config.fixedPressureOnly,
+              touch.maximumPossibleForce > 0 else {
+            return fallback
+        }
+        let raw = Double(touch.force / touch.maximumPossibleForce)
+        guard raw.isFinite else { return fallback }
+        return config.pressureCurve.map(min(max(raw, 0), 1))
     }
 
     private func distance(_ first: CGPoint, _ second: CGPoint) -> CGFloat {
@@ -1454,10 +1674,7 @@ final class PenView: UIView {
     private func emit(_ touch: UITouch) {
         guard let point = point(touch) else { lift(); return }
         last = point
-        let raw = touch.maximumPossibleForce > 0
-            ? Double(touch.force / touch.maximumPossibleForce) : 0
-        let pressure = config.pressureCurve.map(raw)
-        link?.sendPoint(point, pressure: CGFloat(pressure))
+        link?.sendPoint(point, pressure: CGFloat(pressureValue(for: touch)))
     }
 
     private func lift() {
