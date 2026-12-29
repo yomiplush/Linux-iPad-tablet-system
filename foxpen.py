@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""FoxPen USB 0.8 — PC 側。
+"""FoxPen USB 0.9 — PC 側。
 
 Wayland の出力（niri / Hyprland / sway）は grim、X11 は maim で JPEG にし、
 USB（inetcat / usbmuxd）経由で iPad へ送る。iPad から届く P イベントを

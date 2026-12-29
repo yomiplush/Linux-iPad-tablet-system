@@ -7,7 +7,7 @@ let package = Package(
     products: [
         .iOSApplication(name: "FoxPen", targets: ["AppModule"],
             bundleIdentifier: "dev.yomiplush.foxpen", teamIdentifier: "",
-            displayVersion: "0.8.0", bundleVersion: "14",
+            displayVersion: "0.9.0", bundleVersion: "15",
             // appIcon は指定しない（Playgrounds の版によって PlaceholderIcon の
             // メンバー名が変わるため。既定のアイコンになる）。
             accentColor: .presetColor(.orange),
