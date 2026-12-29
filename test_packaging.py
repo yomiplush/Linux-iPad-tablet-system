@@ -132,5 +132,18 @@ class BuildAppImageTests(unittest.TestCase):
             self.assertEqual(verify.returncode, 0, verify.stdout + verify.stderr)
 
 
+class IpadCompatibilityTests(unittest.TestCase):
+    def test_minimum_ipados_is_16(self):
+        package = (ROOT / 'FoxPen.swiftpm/Package.swift').read_text(encoding='utf-8')
+        project = (ROOT / 'project.yml').read_text(encoding='utf-8')
+        self.assertIn('platforms: [.iOS("16.0")]', package)
+        self.assertRegex(project, r'deploymentTarget:\s*\n\s*iOS: "16\.0"')
+
+    def test_foxpen_txt_mirrors_swift_source(self):
+        source = (ROOT / 'FoxPen.swiftpm/FoxPen.swift').read_text(encoding='utf-8')
+        mirror = (ROOT / 'FoxPen.txt').read_text(encoding='utf-8')
+        self.assertEqual(mirror, source)
+
+
 if __name__ == '__main__':
     unittest.main()
