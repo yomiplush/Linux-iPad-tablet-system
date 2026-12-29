@@ -14,7 +14,7 @@ case "${1:-}" in
   curl -fsSL https://raw.githubusercontent.com/yomiplush/Linux-iPad-tablet-system/main/bootstrap.sh | bash
 
 環境変数:
-  FOXPEN_REF=v0.8.0         取得するブランチまたはタグ（既定 main）
+  FOXPEN_REF=v0.9.0         取得するブランチまたはタグ（既定 main）
   FOXPEN_INSTALL_DEPS=1     不足しているシステムパッケージを確認なしで入れる
   FOXPEN_PYTHON=python3     GUI に使う Python
 EOF

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <title>FoxPen USB — iPad を液タブにする</title>
-<meta name="description" content="PC の画面を iPad に映し、Apple Pencil の筆圧で Krita に描く。USB-C 1 本で動く試作。">
+<meta name="description" content="PC の画面を iPad に映し、Apple Pencil の筆圧で Krita に描く。2本指回転、パームリジェクション、筆圧調整にも対応。USB-C 1 本で動く試作。">
 <style>
   :root {
     color-scheme: dark;
@@ -118,7 +118,7 @@
     <img src="icon.svg" alt="">
     <h1>FoxPen USB</h1>
   </header>
-  <p class="tag">PC の画面とマウスカーソルを iPad に映し、Apple Pencil の筆圧で描く。指のピンチ/パンと 2本指/3本指タップ、ドラッグできる設定ボタン付き。Linux の X11 と niri / Hyprland / sway に対応（0.8.0）。</p>
+  <p class="tag">PC の画面とマウスカーソルを iPad に映し、Apple Pencil の筆圧で描く。2本指の回転・パームリジェクション・筆圧自動調整、ドラッグできる設定ボタン付き。Linux の X11 と niri / Hyprland / sway に対応（0.9.0）。</p>
 
   <div class="warn">
     <b>iPadOS 27 の Swift Playgrounds で黒いとき</b><br>
@@ -128,15 +128,15 @@
 
   <div class="warn">
     <b>「FoxPen Crashed / Build failed」のとき</b><br>
-    0.7.0 build 11 は認証コードの型エラーでコンパイルできませんでした。build 14 に入れ直してください。
+    0.7.0 build 11 は認証コードの型エラーでコンパイルできませんでした。build 15 に入れ直してください。
     Swift Playgrounds のウィンドウを全部閉じて iPad を再起動し、FoxPen のプロジェクトを1つだけ開いて <b>▶</b> を押します。
     直らない場合は、下のサイドロード用 IPA を使ってください。
   </div>
 
-  <img class="shot" src="gui.png?v=0.8.0" alt="FoxPen USB のウィンドウ。状態、ログ、開始と停止が見える。iPad で「接続」を待つ状態では 6 桁の入力欄は出ない。">
+  <img class="shot" src="gui.png?v=0.9.0" alt="FoxPen USB のウィンドウ。状態、ログ、開始と停止が見える。iPad で「接続」を待つ状態では 6 桁の入力欄は出ない。">
 
   <h2>これは何</h2>
-  <p>Linux の画面を JPEG にして USB 経由で iPad に送り、iPad の Apple Pencil の座標と筆圧を PC の仮想ペンとして返します。iPad 側で Krita を開き、PC の画面越しに線を引くと、そのまま PC の Krita に描けます。画面取得は X11 の maim と、Wayland の niri / Hyprland / sway の grim に対応します。外部サーバーもネットワークも使いません。</p>
+  <p>Linux の画面を JPEG にして USB 経由で iPad に送り、iPad の Apple Pencil の座標と筆圧を PC の仮想ペンとして返します。iPad 側で Krita を開き、PC の画面越しに線を引くと、そのまま PC の Krita に描けます。画面取得は X11 の maim と、Wayland の niri / Hyprland / sway の grim に対応します。外部サーバーもネットワークも使いません。0.9.0 では、iPad 内の表示だけを回す2本指回転、Apple Pencil 使用中や手のひら検出時に指の操作を止めるパームリジェクション、筆圧カーブと自動調整、設定の自己診断・修復を追加しました。</p>
 
   <h2>対応する Linux</h2>
   <table>
@@ -170,17 +170,19 @@
   <table>
     <tr><th>操作</th><th>動き</th></tr>
     <tr><td>2本指ピンチ</td><td>iPad の表示だけを 1〜5 倍に拡大・縮小。PC の画面は変わらない</td></tr>
-    <tr><td>2本指ドラッグ</td><td>拡大中の表示を移動</td></tr>
+    <tr><td>2本指回転</td><td>iPad の表示だけを左右に回す（-180〜180度）。PC の画面は回らない</td></tr>
+    <tr><td>2本指ドラッグ</td><td>拡大・回転中の表示を移動</td></tr>
     <tr><td>2本指タップ</td><td>PC の Ctrl+Z（元に戻す）</td></tr>
     <tr><td>3本指タップ</td><td>PC の Ctrl+Shift+Z（やり直す）</td></tr>
   </table>
-  <p class="note">タップは 0.7 秒未満、移動 8 ポイント以下、最大 3 本指のときだけ送ります。Krita など対象のアプリを PC の前面に置いてください。画面左下の丸い歯車ボタンをタップすると、表示倍率、ピンチ、タップ操作、フローティングボタンの不透明度と位置を設定できます。ボタンはドラッグで移動でき、設定は iPad に保存されます。拡大・移動中も Apple Pencil の座標は PC 側の同じ位置に戻して送ります。</p>
-  <p class="note"><b>PC と iPad の版を合わせてください。</b> 0.8.0 の iPad アプリだけを古い PC（0.7.1 以前）に接続すると、画面は映っても、2本指/3本指タップの <code>K</code> 行を古い PC が解釈できず接続が切れます。古い PC のままなら設定でタップ操作をオフにしてください。</p>
+  <p class="note">タップは 0.7 秒未満、移動 8 ポイント以下、最大 3 本指のときだけ送ります。Krita など対象のアプリを PC の前面に置いてください。画面左下の丸い歯車ボタンをタップすると、表示倍率、回転、2本指操作、タップ操作、パームリジェクション、筆圧、フローティングボタンの不透明度と位置、自己診断を設定できます。ボタンはドラッグで移動でき、設定は iPad に保存されます。拡大・回転・移動中も Apple Pencil の座標は PC 側の同じ位置に戻して送ります。2本指回転は約 1.7 度のデッドゾーンがあり、2本の指を 12 ポイントより離すと使えます。</p>
+  <p class="note"><b>パームリジェクションと筆圧。</b> 「手のひらを無視する」がオンのときは、Apple Pencil が触れている間または手のひらと判定した接触がある間、指の操作を中止してペンの描画だけを受け付けます。判定は接触の大きさで行い、設定の「手のひら判定サイズ」で調整します。筆圧は設定の「筆圧テスト・自動調整」で観測して自動設定でき、手動ではカーブと強さを変えられます。PC 側の <code>--gamma</code> も掛かるので通常は 1.0 に戻してください。</p>
+  <p class="note"><b>PC と iPad の版を合わせてください。</b> 0.8.0 以降の iPad アプリだけを古い PC（0.7.1 以前）に接続すると、画面は映っても、2本指/3本指タップの <code>K</code> 行を古い PC が解釈できず接続が切れます。古い PC のままなら設定でタップ操作をオフにしてください。0.9.0 の回転・パーム・筆圧調整は iPad 内で完結します。</p>
 
   <h2>ダウンロード</h2>
-  <p><a class="download" href="foxpen.zip?v=0.8.0.14" download>FoxPen 0.8.0（build 14）をダウンロード</a></p>
+  <p><a class="download" href="foxpen.zip?v=0.9.0.15" download>FoxPen 0.9.0（build 15）をダウンロード</a></p>
   <p class="note"><code>FoxPen.swiftpm</code>（Swift Playgrounds のアプリ）と <code>FoxPen.txt</code>（1 ファイル版）の入った zip です。PC 側は下の curl か AppImage で入ります。<code>git clone</code> して <code>bash install.sh</code> でも入り、iPad の USB 接続で GUI を自動起動する <code>foxpen-watch.service</code> が有効になります。</p>
-  <p><a class="download" href="https://github.com/yomiplush/Linux-iPad-tablet-system/releases/tag/v0.8.0">サイドロード用 IPA（GitHub Release）</a></p>
+  <p><a class="download" href="https://github.com/yomiplush/Linux-iPad-tablet-system/releases/tag/v0.9.0">サイドロード用 IPA（GitHub Release）</a></p>
   <p class="note">Swift Playgrounds を使わずに起動するための<b>符号なし IPA</b> です。AltStore / SideStore / Sideloadly などで Apple ID 署名してインストールします。署名されていないため、そのままではインストールできません。</p>
 
   <h3>iPad への入れ方</h3>
@@ -197,10 +199,10 @@
   <h2>Linux PC に入れる</h2>
   <p>公開リポジトリから取得して、依存確認とインストールまでを 1 つのコマンドで行う場合:</p>
   <pre><code>curl -fsSL https://raw.githubusercontent.com/yomiplush/Linux-iPad-tablet-system/main/bootstrap.sh | bash</code></pre>
-  <p class="note">依存が足りないときは sudo で入れるか尋ねます。版を固定するときは <code>... | FOXPEN_REF=v0.8.0 bash</code>、非対話で依存も入れるときは <code>... | FOXPEN_INSTALL_DEPS=1 bash</code>。<code>git clone</code> する場合は <code>bash install-deps.sh --check</code> を確認してから <code>bash install.sh</code> を実行します。</p>
-  <p><a class="download" href="https://github.com/yomiplush/Linux-iPad-tablet-system/releases/download/v0.8.0/FoxPen-USB-0.8.0-x86_64.AppImage">AppImage インストーラ（x86_64）</a> <a href="https://github.com/yomiplush/Linux-iPad-tablet-system/releases/download/v0.8.0/FoxPen-USB-0.8.0-x86_64.AppImage.sha256">sha256</a></p>
-  <pre><code>chmod +x FoxPen-USB-0.8.0-x86_64.AppImage
-./FoxPen-USB-0.8.0-x86_64.AppImage</code></pre>
+  <p class="note">依存が足りないときは sudo で入れるか尋ねます。版を固定するときは <code>... | FOXPEN_REF=v0.9.0 bash</code>、非対話で依存も入れるときは <code>... | FOXPEN_INSTALL_DEPS=1 bash</code>。<code>git clone</code> する場合は <code>bash install-deps.sh --check</code> を確認してから <code>bash install.sh</code> を実行します。</p>
+  <p><a class="download" href="https://github.com/yomiplush/Linux-iPad-tablet-system/releases/download/v0.9.0/FoxPen-USB-0.9.0-x86_64.AppImage">AppImage インストーラ（x86_64）</a> <a href="https://github.com/yomiplush/Linux-iPad-tablet-system/releases/download/v0.9.0/FoxPen-USB-0.9.0-x86_64.AppImage.sha256">sha256</a></p>
+  <pre><code>chmod +x FoxPen-USB-0.9.0-x86_64.AppImage
+./FoxPen-USB-0.9.0-x86_64.AppImage</code></pre>
   <p class="note">AppImage は FUSE 上でアプリ本体を動かす形式ではなく、依存を確認して <code>~/.local/share/foxpen</code> へ展開・インストールするための<b>インストーラ</b>です。依存が足りなければ端末で sudo インストールするか尋ねます。<code>--check</code> で依存だけ確認、<code>--print-deps</code> でコマンドを表示、<code>FOXPEN_APPIMAGE_LAUNCH=1</code> でインストール後に GUI を起動できます。FUSE が無い環境では先頭に <code>APPIMAGE_EXTRACT_AND_RUN=1</code> を付けてください。</p>
 
   <h2>うまくいかないとき</h2>
@@ -208,15 +210,15 @@
     <tr><th>症状</th><th>見るところ</th></tr>
     <tr>
       <td>「FoxPen Crashed / Build failed」と出る</td>
-      <td>0.7.0 build 11 のコンパイルエラーです。build 14 に更新し、Swift Playgrounds のウィンドウを全部閉じて iPad を再起動、FoxPen のプロジェクトを1つだけ開いて <b>▶</b> を押します。直らない場合は GitHub Release の IPA を使ってください。</td>
+      <td>0.7.0 build 11 のコンパイルエラーです。build 15 に更新し、Swift Playgrounds のウィンドウを全部閉じて iPad を再起動、FoxPen のプロジェクトを1つだけ開いて <b>▶</b> を押します。直らない場合は GitHub Release の IPA を使ってください。</td>
     </tr>
     <tr>
       <td>iPad の右側が真っ黒、または「Preview paused」</td>
-      <td>App Preview を見ています。iPadOS 27 の Swift Playgrounds 側の不具合なので、<b>▶ を押して全画面実行</b>してください。全画面でも黒い場合は、build 14 の zip を入れ直して iPad を再起動します。それでも駄目なら GitHub Release の IPA を使ってください。</td>
+      <td>App Preview を見ています。iPadOS 27 の Swift Playgrounds 側の不具合なので、<b>▶ を押して全画面実行</b>してください。全画面でも黒い場合は、build 15 の zip を入れ直して iPad を再起動します。それでも駄目なら GitHub Release の IPA を使ってください。</td>
     </tr>
     <tr>
       <td>49321 番が塞がっています</td>
-      <td>iPad は 49321〜49330 番のうち空いている番号で待ち受けます。PC は全部の番号を調べるので、通常は何もしなくて大丈夫です。それでも駄目なら iPad を再起動してください。</td>
+      <td>iPad は 49321〜49330 番のうち空いている番号で待ち受け、失敗すれば次の番号へ移ります。0.9.0 は全部塞がっている場合も自動で再試行します。PC は全部の番号を調べるので、通常は何もしなくて大丈夫です。それでも駄目なら iPad を再起動してください。</td>
     </tr>
     <tr>
       <td>2 回目に接続すると待機のままになる</td>
@@ -240,15 +242,15 @@
     </tr>
     <tr>
       <td>筆圧が一定</td>
-      <td>USB-C 充電モデルの Apple Pencil は筆圧に非対応です。probe で値が動くか確認します。</td>
+      <td>USB-C 充電モデルの Apple Pencil は筆圧に非対応です。probe で値が動くか確認します。値は動くのに線が硬い・弱いときは、設定の「筆圧テスト・自動調整」で観測して自動設定し、PC 側の <code>--gamma</code> を 1.0 に戻します。</td>
     </tr>
     <tr>
       <td>線がずれる</td>
-      <td>iPad の設定シートで表示をリセットします。出力は 1 台・回転なし・拡大率 1 にし、外部モニターを外すと直ることが多いです。</td>
+      <td>iPad の設定シートで表示をリセットします（iPad 側の拡大・回転・移動を戻します）。PC 側の出力は 1 台・出力回転なし・拡大率 1 にし、外部モニターを外すと直ることが多いです。</td>
     </tr>
     <tr>
       <td>途中で止まる</td>
-      <td>「開始」を押したあと通信が切れた場合、PC は自動で待受を探し直します。iPad の「接続」ボタンが出たらもう一度タップします（旧 0.6.0 アプリでは新しい 6 桁を入力）。「停止」を押して終了したときは、もう一度「開始」を押します。再開しないときは窓のログの停止理由を見ます。<code>ack</code> は iPad が受け取っていない、<code>write</code> は送信が詰まった、<code>capture</code> は画面取得（grim / maim）の失敗、<code>peer</code> は USB の切断です。</td>
+      <td>「開始」を押したあと通信が切れた場合、PC は自動で待受を探し直します。iPad の「接続」ボタンが出たらもう一度タップします（旧 0.6.0 アプリでは新しい 6 桁を入力）。「停止」を押して終了したときは、もう一度「開始」を押します。再開しないときは窓のログの停止理由を見ます。<code>ack</code> は iPad が受け取っていない、<code>write</code> は送信が詰まった、<code>capture</code> は画面取得（grim / maim、最大2回の再試行後）の失敗、<code>peer</code> は USB の切断です。</td>
     </tr>
     <tr>
       <td>「この Wayland セッションは未対応です」と出る</td>
@@ -256,7 +258,19 @@
     </tr>
     <tr>
       <td>2本指/3本指タップが効かない</td>
-      <td>映像の接続が始まっているか、PC が 0.8.0 か、Krita など対象アプリが PC の前面か、iPad の設定でタップ操作が有効かを確認します。古い PC のまま iPad だけ 0.8.0 にすると、タップの <code>K</code> 行を解釈できず接続が切れます。</td>
+      <td>映像の接続が始まっているか、PC が 0.8.0 以降か、Krita など対象アプリが PC の前面か、iPad の設定でタップ操作が有効かを確認します。古い PC のまま iPad だけ 0.8.0 以降にすると、タップの <code>K</code> 行を解釈できず接続が切れます。</td>
+    </tr>
+    <tr>
+      <td>2本指で回転しない</td>
+      <td>iPad アプリが 0.9.0 か、映像の接続が始まっているか、設定の「2本指で拡大・回転・移動」がオンか、2本の指を 12 ポイントより離しているかを確認します。回転するのは iPad の表示だけで、PC 側の画面は回りません。</td>
+    </tr>
+    <tr>
+      <td>パームリジェクションが効かない・指の操作が効かない</td>
+      <td>設定の「手のひらを無視する」と「手のひら判定サイズ」を確認します。Apple Pencil が触れている間は仕様上、指の操作を中止します。iPadOS 自体のパームリジェクションとの併用なので、OS が大きな接触を届けない場合は本アプリからは判定できません。</td>
+    </tr>
+    <tr>
+      <td>設定値が修復された・自己診断が NG</td>
+      <td>設定シートの「自己診断」で項目を確認し、「設定を検証して修復」を押して再実行します。筆圧カーブや表示変換が NG のままなら、筆圧と表示をリセットして再検査します。それでも直らなければアプリを再起動してください。</td>
     </tr>
   </table>
 
@@ -267,22 +281,26 @@
     <li>iPad を USB でつなぐと PC の GUI が自動で立ち上がりますが、接続は GUI の「開始」を押すまで試みません。GUI が閉じていても <code>foxpen-watch.service</code> が起動します。</li>
     <li>「開始」後、PC は 49321〜49330 の全待受を調べ、iPad で「接続」をタップした待受だけに映像を送ります。App Preview が裏で待受を張っていても大丈夫です。</li>
     <li>「開始」後、通信が切れたら自動で再接続し、iPad でもう一度「接続」をタップします。</li>
-    <li>iPad の表示だけをピンチズーム（1〜5 倍）でき、2本指ドラッグで表示を移動できます。Apple Pencil の座標はローカルの拡大・移動を打ち消して PC に送ります。</li>
+    <li>iPad の表示だけをピンチズーム（1〜5 倍）、2本指回転（-180〜180 度）、2本指ドラッグで移動できます。Apple Pencil の座標はローカルの拡大・回転・移動を打ち消して PC に送ります。</li>
+    <li>パームリジェクション。Apple Pencil が触れている間、または手のひらと判定した接触がある間は、指のピンチ・回転・タップを中止し、ペンの描画だけを受け付けます。判定サイズは 18〜60 pt で調整でき、既定は 30 pt です。接触の大きさによる補助的な判定で、iPadOS 側のパームリジェクションを置き換える保証ではありません。</li>
     <li>2本指タップで元に戻す（Ctrl+Z）、3本指タップでやり直す（Ctrl+Shift+Z）。PC の仮想キーボードで入力します。設定で無効にできます。</li>
-    <li>画面左下のドラッグできる歯車ボタンから設定を開けます。表示倍率、ピンチ、タップ操作、ボタンの不透明度と位置を変更でき、設定は iPad に保存されます。</li>
+    <li>画面左下のドラッグできる歯車ボタンから設定を開けます。表示倍率、回転、2本指操作、タップ操作、パーム、筆圧、ボタンの不透明度と位置、自己診断を変更でき、設定は iPad に保存されます。</li>
+    <li>設定値は起動時に検査して不正値を自動修復し、設定シートの自己診断で設定値・筆圧カーブ・表示変換を確認できます。待受は失敗時に次のポートへ移り、全滅時はバックオフで再試行します。PC の画面取得は最大 2 回再試行して出力を検出し直し、watch は不足したセッション変数を補います。</li>
     <li>PC 側は X11（maim）と Wayland の niri / Hyprland / sway（grim）に対応し、Debian/Ubuntu、Fedora、Arch、openSUSE の依存確認と curl / AppImage の導入を用意しました。</li>
-    <li>拡張（2 台目の出力）、回転は 0.6 で削除しました。Wi-Fi は現行の平文プロトコルでは安全と品質を担保できないため実装していません。</li>
+    <li>拡張（2 台目の出力）と PC 側の出力回転は 0.6 で削除しました。0.9.0 の回転は iPad の表示だけで、PC 側の出力回転は復活させていません。Wi-Fi は現行の平文プロトコルでは安全と品質を担保できないため実装していません。</li>
     <li>実行中は iPad がスリープしません。前面から外れたら待受を片付け、戻ったら張り直します。</li>
     <li>24fps を上限に、受信確認のたびに 1 枚送る（古い映像は溜めない）。</li>
-    <li>筆圧は 0〜4095 に正規化。軽い力で太くしたいときは <code>--gamma 0.7</code>。</li>
+    <li>筆圧は iPad 側のカーブ（反応開始・最大・カーブ・強さ）を通し、PC 側の <code>--gamma</code> を掛けて 0〜4095 に正規化します。軽い力で太くしたいときは <code>--gamma 0.7</code> も使えます。</li>
     <li>暗号化と相互認証はありません。USB 1 本の、信頼できる端末同士で使ってください。接続ボタンのタップは、見えているアプリを選んで許可するための操作です。</li>
     <li>旧 iPad アプリ 0.6.0 は 6 桁入力のまま使えます（PC の窓に iPad の番号を入力）。</li>
     <li>傾き、ホバー、GNOME / KDE Plasma の Wayland、Wi-Fi は未対応。</li>
     <li>描画遅延はまだ測っていません（<code>--stats</code> で取得と受信確認は見られます）。</li>
+    <li>テストは 95 件。回転・パーム・筆圧テストの iPad 実機確認はまだです。</li>
   </ul>
 
   <h2>更新</h2>
   <ul>
+    <li><b>0.9.0</b> — iPad アプリを 0.9.0（build 15）にし、2本指回転、パームリジェクション、筆圧カーブと筆圧テスト・自動調整、自己診断・設定の自動修復を追加。PC は画面取得の再試行と出力再検出、watch はセッション環境の補完を強化。テストは 95 件。回転・パーム・筆圧テストは iPad 実機で未確認。GitHub Actions で IPA と AppImage をビルドし、Release v0.9.0 に添付した。Wi-Fi は実装していない。</li>
     <li><b>0.8.0</b> — iPad アプリを 0.8.0（build 14）にし、ドラッグできる設定ボタン、ピンチズーム/2本指パン、2本指タップ=元に戻す、3本指タップ=やり直しを追加。PC に仮想キーボードを追加し、X11（maim）と sway に対応。GNOME / KDE の Wayland は未対応。curl セットアップと AppImage インストーラを追加し、GitHub Actions で IPA と AppImage をビルドして Release に添付した。Wi-Fi は平文プロトコルのため追加していない。テストは 88 件。</li>
     <li><b>0.7.1</b> — PC の GUI は USB 接続で自動で開くが、「開始」を押すまで接続を試みないようにした。iPad アプリを 0.7.1（build 13）に上げ、符号なし IPA を再ビルドして Release に添付した。iPad アプリの機能は 0.7.0（build 12）と同じ。</li>
     <li><b>0.7</b> — iPad の「接続」を 1 回タップするシングルアクション認証にした。PC はタップされた待受だけを選び、PC の画面の 6 桁入力欄は不要になった。旧 0.6.0 アプリは 6 桁入力の互換を残す。build 12 で認証コードの型エラーを直し、GitHub Actions で符号なし IPA をビルドして Release に添付するようにした。</li>
