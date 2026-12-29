@@ -25,6 +25,9 @@
   確認するテストを追加した。iOS 16 向けのビルドは GitHub Actions の macOS ランナー
   （macOS 15・Xcode 16.4）で成功した。iPadOS 16 実機での汎用スタイラス・1本指描画・パーム・
   固定筆圧と、iPad 全機種での動作は実機未確認
+- GitHub Actions の macOS 15 Intel ランナー（Xcode 16.4）で IPA、Linux ランナーで
+  AppImage をビルドし、Release v0.10.0 に添付した。IPA は 0.10.0/build 16、
+  MinimumOSVersion 16.0、iPad 専用を確認した
 - 互換性: FOX1/FOX2/AUTH/P/K の形式は 0.9.0 から変えない。0.10.0 の iPad アプリは
   PC 0.8.0 以降と接続できる。PC 0.10.0 も同じ。1本指描画は同じ P 行を使う。PC 側は
   版表示以外の変更がない
