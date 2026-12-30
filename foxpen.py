@@ -26,6 +26,7 @@ LINE_LIMIT = 160
 MAX_TOUCH_POINTS = 5
 FRAME_FLAG_TOUCH = 0x01
 FRAME_FLAG_KRITA = 0x02
+FRAME_FLAG_KRITA_EXTENDED = 0x04
 PORT = 49321
 HELLO_TIMEOUT = 8.0
 SCAN_PORTS = 10
@@ -39,7 +40,8 @@ POINTER_NUDGE_DELAY = 0.02
 POINTER_RESTORE_DELAY = 0.005
 KRITA_SEQUENCE_DELAY = 0.03
 KRITA_PALETTE_HOLD = 0.07
-KRITA_ACTIONS = frozenset({b'brush', b'eraser', b'palette', b'smudge', b'liquify'})
+KRITA_ACTIONS = frozenset({b'brush', b'eraser', b'palette', b'smudge',
+                           b'liquify', b'transform', b'shift_down', b'shift_up'})
 # B selects the Freehand Brush tool but leaves eraser mode active. Swapping the
 # foreground and background colors twice restores both colors and makes Krita
 # leave eraser mode, so every paint-side action starts from paint mode.
@@ -54,11 +56,13 @@ KRITA_SMUDGE_STEPS = KRITA_TOOL_STEPS + (
     ('KEY_LEFTCTRL', 'KEY_LEFTALT', 'KEY_9'),)
 KRITA_LIQUIFY_STEPS = (
     ('KEY_LEFTCTRL', 'KEY_LEFTALT', 'KEY_LEFTSHIFT', 'KEY_L'),)
+KRITA_TRANSFORM_STEPS = (('KEY_LEFTCTRL', 'KEY_T'),)
 KRITA_STEPS = {
     b'brush': KRITA_BRUSH_STEPS,
     b'eraser': KRITA_ERASER_STEPS,
     b'smudge': KRITA_SMUDGE_STEPS,
     b'liquify': KRITA_LIQUIFY_STEPS,
+    b'transform': KRITA_TRANSFORM_STEPS,
 }
 RETRY_REASONS = frozenset({'eof', 'peer', 'ack', 'write'})
 EXIT_ENV = 1
@@ -280,7 +284,8 @@ def keyboard():
 
     return UInput(
         {e.EV_KEY: [e.KEY_LEFTCTRL, e.KEY_LEFTSHIFT, e.KEY_LEFTALT, e.KEY_Z,
-                    e.KEY_B, e.KEY_X, e.KEY_7, e.KEY_8, e.KEY_9, e.KEY_L]},
+                    e.KEY_B, e.KEY_X, e.KEY_7, e.KEY_8, e.KEY_9, e.KEY_L,
+                    e.KEY_T]},
         name='FoxPen USB Keyboard', bustype=e.BUS_USB)
 
 
@@ -449,6 +454,14 @@ def press_sequences(ui, sequences):
         press_keys(ui, keys)
         if index + 1 < len(sequences):
             time.sleep(KRITA_SEQUENCE_DELAY)
+
+
+def set_shift_key(ui, held):
+    """Hold or release Left Shift on the virtual keyboard."""
+    from evdev import ecodes as e
+
+    ui.write(e.EV_KEY, e.KEY_LEFTSHIFT, 1 if held else 0)
+    ui.syn()
 
 
 def krita_palette_tap(touchscreen, on_touch_start, x, y, hold=KRITA_PALETTE_HOLD):
@@ -694,11 +707,12 @@ class Link:
         self.touchscreen = touchscreen
         self.on_touch_start = on_touch_start
         self.touch_active = False
+        self.shift_held = False
         self.krita_available = (keyboard is not None and touchscreen is not None
                                 and on_touch_start is not None)
         self.frame_flags = FRAME_FLAG_TOUCH if touchscreen is not None else 0
         if self.krita_available:
-            self.frame_flags |= FRAME_FLAG_KRITA
+            self.frame_flags |= FRAME_FLAG_KRITA | FRAME_FLAG_KRITA_EXTENDED
         self.ready = threading.Event()
         self.stop = threading.Event()
         self.reason = None
@@ -706,8 +720,37 @@ class Link:
         self.has_pen = False
         self.thread = None
 
+    def set_krita_shift(self, held):
+        if held == self.shift_held or self.keyboard is None:
+            return
+        try:
+            set_shift_key(self.keyboard, held)
+        except OSError as exc:
+            print(f'Virtual keyboard input failed: {exc}', file=sys.stderr)
+            return
+        self.shift_held = held
+
+    def without_krita_shift(self, function):
+        restore = self.shift_held
+        if restore:
+            self.set_krita_shift(False)
+        try:
+            return function()
+        finally:
+            if restore:
+                self.set_krita_shift(True)
+
     def handle_krita(self, action):
         """Run one of the fixed Krita toolbar actions."""
+        if action == b'shift_down':
+            self.set_krita_shift(True)
+            return
+        if action == b'shift_up':
+            self.set_krita_shift(False)
+            return
+        self.without_krita_shift(lambda: self.run_krita_action(action))
+
+    def run_krita_action(self, action):
         if action == b'palette':
             if self.touch_active:
                 return
@@ -761,7 +804,8 @@ class Link:
                         raise ValueError('Unknown action')
                     if self.keyboard is not None:
                         try:
-                            press_keys(self.keyboard, SHORTCUTS[action])
+                            self.without_krita_shift(
+                                lambda: press_keys(self.keyboard, SHORTCUTS[action]))
                         except OSError as exc:
                             print(f'Virtual keyboard input failed: {exc}', file=sys.stderr)
                     continue
@@ -804,6 +848,7 @@ class Link:
                     self.touchscreen.clear()
                 except OSError:
                     pass
+            self.set_krita_shift(False)
 
 
 def capture_command(output, args=None, probe=False):

@@ -29,7 +29,8 @@ MOUSE_CODES = types.SimpleNamespace(
 
 KEYBOARD_CODES = types.SimpleNamespace(
     EV_KEY=1, BUS_USB=3, KEY_LEFTCTRL=29, KEY_LEFTSHIFT=42, KEY_LEFTALT=56,
-    KEY_Z=44, KEY_X=45, KEY_B=48, KEY_7=8, KEY_8=9, KEY_9=10, KEY_L=38)
+    KEY_Z=44, KEY_X=45, KEY_B=48, KEY_7=8, KEY_8=9, KEY_9=10, KEY_L=38,
+    KEY_T=20)
 
 
 class FakeTouchUI:
@@ -323,7 +324,7 @@ class KeyboardTests(unittest.TestCase):
         keys = events[KEYBOARD_CODES.EV_KEY]
         for name in ('KEY_LEFTCTRL', 'KEY_LEFTSHIFT', 'KEY_LEFTALT',
                      'KEY_Z', 'KEY_B', 'KEY_X', 'KEY_7', 'KEY_8', 'KEY_9',
-                     'KEY_L'):
+                     'KEY_L', 'KEY_T'):
             self.assertIn(getattr(KEYBOARD_CODES, name), keys)
 
 
@@ -420,7 +421,7 @@ class LinkTests(unittest.TestCase):
             f.Link(io.BytesIO(b''), None, 1, keyboard='keys',
                    touchscreen=FakeGestureDevice(),
                    on_touch_start=lambda: None).frame_flags,
-            f.FRAME_FLAG_TOUCH | f.FRAME_FLAG_KRITA)
+            f.FRAME_FLAG_TOUCH | f.FRAME_FLAG_KRITA | 0x04)
 
     def test_packet_rejected(self):
         link = f.Link(io.BytesIO(b'P 0 0 0 1\nZ 1 2 3 4\n'), 'ui', 1)
@@ -482,6 +483,11 @@ class KritaLinkTests(unittest.TestCase):
             touchscreen=self.device if touchscreen else None,
             on_touch_start=self.on_touch_start if pointer else None)
 
+    def fake_evdev(self):
+        fake = types.ModuleType('evdev')
+        fake.ecodes = KEYBOARD_CODES
+        return patch.dict(sys.modules, {'evdev': fake})
+
     def test_brush_and_eraser_sequences(self):
         link = self.make_link(
             b'A brush\n'
@@ -518,6 +524,83 @@ class KritaLinkTests(unittest.TestCase):
         self.assertEqual(sleep.call_args_list,
                          [call(f.KRITA_SEQUENCE_DELAY)] * 3)
         self.assertEqual(link.reason, 'eof')
+
+    def test_transform_sequence(self):
+        link = self.make_link(b'A transform\n')
+        with patch.object(f, 'press_keys') as press:
+            link.serve()
+        press.assert_called_once_with('keys', ('KEY_LEFTCTRL', 'KEY_T'))
+        self.assertEqual(link.reason, 'eof')
+
+    def test_shift_holds_and_releases_keyboard_shift(self):
+        keyboard = FakeFrameUI()
+        link = self.make_link(
+            b'A shift_down\nA shift_down\nA shift_up\nA shift_up\n',
+            keyboard=keyboard)
+        with self.fake_evdev(), patch.object(f.time, 'sleep'):
+            link.serve()
+        self.assertEqual(keyboard.frames, [
+            [(KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_LEFTSHIFT, 1)],
+            [(KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_LEFTSHIFT, 0)],
+        ])
+        self.assertEqual(link.reason, 'eof')
+
+    def test_shift_is_released_and_restored_for_transform(self):
+        keyboard = FakeFrameUI()
+        link = self.make_link(b'A shift_down\nA transform\nA shift_up\n',
+                              keyboard=keyboard)
+        with self.fake_evdev(), patch.object(f.time, 'sleep'):
+            link.serve()
+        self.assertEqual(keyboard.frames, [
+            [(KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_LEFTSHIFT, 1)],
+            [(KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_LEFTSHIFT, 0)],
+            [(KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_LEFTCTRL, 1),
+             (KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_T, 1)],
+            [(KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_T, 0),
+             (KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_LEFTCTRL, 0)],
+            [(KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_LEFTSHIFT, 1)],
+            [(KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_LEFTSHIFT, 0)],
+        ])
+        self.assertEqual(link.reason, 'eof')
+
+    def test_shift_is_released_and_restored_for_undo(self):
+        keyboard = FakeFrameUI()
+        link = self.make_link(b'A shift_down\nK undo\nA shift_up\n',
+                              keyboard=keyboard)
+        with self.fake_evdev(), patch.object(f.time, 'sleep'):
+            link.serve()
+        self.assertEqual(keyboard.frames, [
+            [(KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_LEFTSHIFT, 1)],
+            [(KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_LEFTSHIFT, 0)],
+            [(KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_LEFTCTRL, 1),
+             (KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_Z, 1)],
+            [(KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_Z, 0),
+             (KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_LEFTCTRL, 0)],
+            [(KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_LEFTSHIFT, 1)],
+            [(KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_LEFTSHIFT, 0)],
+        ])
+        self.assertEqual(link.reason, 'eof')
+
+    def test_shift_is_released_when_link_closes(self):
+        keyboard = FakeFrameUI()
+        link = self.make_link(b'A shift_down\n', keyboard=keyboard)
+        with self.fake_evdev(), patch.object(f.time, 'sleep'):
+            link.serve()
+        self.assertEqual(keyboard.frames, [
+            [(KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_LEFTSHIFT, 1)],
+            [(KEYBOARD_CODES.EV_KEY, KEYBOARD_CODES.KEY_LEFTSHIFT, 0)],
+        ])
+        self.assertEqual(link.reason, 'eof')
+
+    def test_shift_is_ignored_without_advertised_controls(self):
+        keyboard = FakeFrameUI()
+        link = self.make_link(b'A shift_down\n', keyboard=keyboard,
+                              pointer=False)
+        with self.fake_evdev(), patch.object(f.time, 'sleep'):
+            link.serve()
+        self.assertEqual(keyboard.frames, [])
+        self.assertEqual(link.reason, 'eof')
+        self.assertEqual(link.frame_flags, f.FRAME_FLAG_TOUCH)
 
     def test_krita_actions_need_advertised_controls(self):
         link = self.make_link(b'A brush\nA eraser\n', keyboard=None)

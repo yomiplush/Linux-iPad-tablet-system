@@ -247,7 +247,8 @@ class IpadCompatibilityTests(unittest.TestCase):
         """The Krita bar is gated by header bit1 and sends only fixed A actions."""
         source = (ROOT / 'FoxPen.swiftpm/FoxPen.swift').read_text(encoding='utf-8')
         self.assertIn('enum KritaAction: String, CaseIterable {', source)
-        for name in ('eraser', 'brush', 'palette', 'smudge', 'liquify'):
+        for name in ('eraser', 'brush', 'palette', 'smudge', 'liquify',
+                     'transform'):
             self.assertIn(f'    case {name}\n', source)
         self.assertIn('final class KritaBarView: UIView {', source)
         self.assertIn('final class KritaActionButton: UIView {', source)
@@ -267,6 +268,36 @@ class IpadCompatibilityTests(unittest.TestCase):
                          'The Krita bar visibility follows only the PC capability')
         self.assertIn('kritaBar.onAction = { [weak self] action in', source)
         self.assertIn('self?.link?.sendKritaAction(action)', source)
+
+    def test_krita_extended_controls_are_gated_by_bit2(self):
+        """Shift and Transform need the extended capability and fixed protocol values."""
+        source = (ROOT / 'FoxPen.swiftpm/FoxPen.swift').read_text(encoding='utf-8')
+        self.assertIn('let kritaExtendedSupported = (flags & 0x04) != 0', source)
+        self.assertIn('self.supportsKritaExtendedActions = kritaExtendedSupported', source)
+        self.assertIn('@Published private(set) var supportsKritaExtendedActions = false', source)
+        self.assertGreaterEqual(
+            source.count('supportsKritaExtendedActions = false'), 3,
+            'Extended capability must reset on connection changes')
+        self.assertIn('let kritaExtendedActionsAvailable: Bool', source)
+        self.assertIn('kritaExtendedActionsAvailable: link.supportsKritaExtendedActions', source)
+        self.assertIn('func setKritaExtendedActionsAvailable(_ available: Bool) {', source)
+        self.assertIn('kritaBar.setExtendedAvailable(available)', source)
+        self.assertIn('kritaBar.frame.size = KritaBarView.preferredSize(extended: available)', source)
+        self.assertIn('final class KritaShiftButton: UIView {', source)
+        self.assertIn('var onHeldChanged: ((Bool) -> Void)?', source)
+        self.assertIn('var onShiftHold: ((Bool) -> Void)?', source)
+        self.assertIn('kritaBar.onShiftHold = { [weak self] held in', source)
+        self.assertIn('self?.link?.sendKritaShift(held)', source)
+        self.assertIn('func sendKritaShift(_ held: Bool) {', source)
+        self.assertIn('send(held ? "A shift_down\\n" : "A shift_up\\n")', source)
+        self.assertIn('guard !action.requiresExtendedActions || supportsKritaExtendedActions else { return }', source)
+        self.assertIn('var requiresExtendedActions: Bool {', source)
+        self.assertIn('func setExtendedAvailable(_ available: Bool) {', source)
+        self.assertIn('static func preferredSize(extended: Bool) -> CGSize {', source)
+        self.assertIn('let count = KritaAction.allCases.filter {', source)
+        self.assertIn('shiftButton.isHidden = true', source)
+        self.assertIn('button.isHidden = action.requiresExtendedActions', source)
+        self.assertIn('shiftButton.cancelTracking()', source)
 
     def test_krita_bar_moves_and_saves_position(self):
         """The Krita bar must drag as a bar, persist its center, and be resettable."""
@@ -308,6 +339,22 @@ class IpadCompatibilityTests(unittest.TestCase):
             'Selects the eraser preset assigned to Ten Brushes slot 7.', source)
         self.assertIn(
             'Selects the brush preset assigned to Ten Brushes slot 8.', source)
+        self.assertIn(
+            'With PC FoxPen 0.15.0 or later, Shift and Transform appear too.', source)
+        self.assertIn(
+            "Transform uses Krita's Transform Tool (default Ctrl+T) for a layer or selection.", source)
+        self.assertIn(
+            'Hold Shift while dragging the pen on the Krita canvas to change the brush size; release Shift to stop.', source)
+        self.assertIn(
+            'The Shift control is hold-only and does not move the bar.', source)
+        self.assertIn(
+            "The Shift control assumes Krita's default Shift+left-drag binding for Change Primary Setting.", source)
+        self.assertIn(
+            'Transform assumes the default Ctrl+T shortcut.', source)
+        self.assertIn(
+            'Hold Shift and drag the pen to change brush size.', source)
+        self.assertIn(
+            'Shift and Transform require PC FoxPen 0.15.0 or later; the other Krita buttons require 0.14.0 or later.', source)
 
 
 if __name__ == '__main__':
