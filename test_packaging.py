@@ -176,6 +176,31 @@ class IpadCompatibilityTests(unittest.TestCase):
         self.assertNotIn('transformMotionSlop', source)
         self.assertNotIn('tapRotationSlop', source)
 
+    def test_pc_gesture_mode_is_hold_only_and_capability_gated(self):
+        """The ▼ button is hold-only and only appears when the PC advertises touch support."""
+        source = (ROOT / 'FoxPen.swiftpm/FoxPen.swift').read_text(encoding='utf-8')
+        self.assertIn('final class PCGestureButton: UIView', source)
+        self.assertIn('var onHoldChanged: ((Bool) -> Void)?', source)
+        self.assertIn('accessibilityLabel = "PC gestures"', source)
+        self.assertIn('pcGestureButton.isHidden = !available', source)
+        self.assertIn('supportsPCTouch = false', source)
+        self.assertIn('let supported = ((header >> 24) & 0x01) != 0', source)
+        self.assertIn('self.expected = header & 0xFFFFFF', source)
+        self.assertIn('private static let maxPCTouches = 5', source)
+        self.assertIn('guard candidates.count >= 2 else', source)
+        self.assertIn('guard contacts.count >= 2 else', source)
+        self.assertIn('link.sendTouchSnapshot(contacts)', source)
+        self.assertIn('text = "T \\(contacts.count)"', source)
+        self.assertIn('Locale(identifier: "en_US_POSIX")', source)
+
+    def test_local_transforms_are_bypassed_while_pc_gesture_mode_is_held(self):
+        """PenView must not run the local gesture pipeline while the PC gesture button is held."""
+        source = (ROOT / 'FoxPen.swiftpm/FoxPen.swift').read_text(encoding='utf-8')
+        self.assertIn('if pcGestureHeld {\n            updatePCTouches()\n            return\n        }', source)
+        self.assertIn('private func updatePCTouches()', source)
+        self.assertIn('pcGestureHeld, pcGestureAvailable, pen == nil', source)
+        self.assertIn('releasePCTouches(send: false)', source)
+
 
 if __name__ == '__main__':
     unittest.main()

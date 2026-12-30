@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from unittest.mock import patch
 
@@ -44,13 +45,21 @@ if fox2 and auth:
     time.sleep(float(os.environ.get("FAKE_AUTH_DELAY", "0.2")))
     out.write(f"AUTH {code}\\n".encode())
     out.flush()
+sent = 0
 for _ in range(3):
     head = sys.stdin.buffer.read(4)
     if len(head) < 4:
         break
-    body = sys.stdin.buffer.read(struct.unpack("!I", head)[0])
+    header = struct.unpack("!I", head)[0]
+    body = sys.stdin.buffer.read(header & 0xFFFFFF)
     if not body:
         break
+    if sent == 0 and os.environ.get("FAKE_HEADER_FILE"):
+        with open(os.environ["FAKE_HEADER_FILE"], "w") as handle:
+            handle.write(f"{header:08x}")
+    if sent == 0 and os.environ.get("FAKE_TOUCH"):
+        out.write(b"T 2 0 0.25 0.25 1 0.75 0.75\\n")
+    sent += 1
     out.write(b"OK\\nP 0.5 0.5 1 1\\nP 0.5 0.5 0 0\\n")
     out.flush()
 ''',
@@ -98,6 +107,39 @@ class RunTests(unittest.TestCase):
         self.assertIn(f.REASONS['eof'], err.getvalue())
         self.assertIn('Streaming eDP-1 1920x1080', out.getvalue())
         self.assertEqual(out.getvalue().count('16384 16384 4095 1'), 3, 'Received input for 3 frames')
+
+    def test_normal_mode_forwards_touch_events(self):
+        updates, clears = [], []
+
+        class Device:
+            def update(self, contacts):
+                updates.append(contacts)
+
+            def clear(self):
+                clears.append(1)
+
+            def close(self):
+                pass
+
+        device = Device()
+        header_file = os.path.join(self.temp.name, 'header.txt')
+        env = dict(self.env, FAKE_TOUCH='1', FAKE_HEADER_FILE=header_file)
+        out, err = io.StringIO(), io.StringIO()
+        with patch.dict(os.environ, env), stdin_text('123456\n'), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                patch.object(f, 'tablet', return_value=types.SimpleNamespace(close=lambda: None)), \
+                patch.object(f, 'keyboard', return_value=types.SimpleNamespace(close=lambda: None)), \
+                patch.object(f, 'touchscreen', return_value=device), \
+                patch.object(f, 'emit'), \
+                patch.object(f, 'start_inhibitor', return_value=None):
+            code = f.run(['--fps', '60'])
+        self.assertEqual(code, f.EXIT_LINK)
+        self.assertEqual(updates, [[(0, 0.25, 0.25), (1, 0.75, 0.75)]])
+        self.assertEqual(len(clears), 1)
+        with open(header_file) as handle:
+            header = handle.read()
+        self.assertEqual(header, '01000006')
+        self.assertIn('Streaming eDP-1 1920x1080', out.getvalue())
 
     def test_multiple_candidates_use_visible_code(self):
         codes = {'49321': '111111', '49322': '222222'}

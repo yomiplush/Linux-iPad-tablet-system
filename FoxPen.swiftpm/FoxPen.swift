@@ -5,9 +5,9 @@ import Darwin
 import Foundation
 import QuartzCore
 
-let foxPenVersion = "0.12.0"
+let foxPenVersion = "0.13.0"
 
-// FoxPen 0.12.0 — USB mirror only.
+// FoxPen 0.13.0 — USB mirror only.
 // Supports every iPad with iPadOS 16 or later.
 // Wi-Fi and extended display (a second output) were prototyped in 0.5 and removed in 0.6.
 // The screen is rendered in SwiftUI; only pen input is captured by a transparent UIView.
@@ -600,6 +600,7 @@ struct ContentView: View {
                 }
                 PenLayer(link: link, settings: settings,
                          interactionSerial: link.interactionSerial,
+                         pcGestureAvailable: link.supportsPCTouch,
                          onOpenSettings: { showSettings = true })
                     .frame(width: geo.size.width, height: geo.size.height)
                 if link.awaitingAuth {
@@ -952,10 +953,13 @@ struct FoxPenSettingsView: View {
                         link.resetView()
                     }
                     .disabled(link.display.isIdentity)
-                    Text("Rotation, zoom, and pan affect only the iPad display; the PC screen is unchanged. Pen coordinates are mapped back to the same location on the PC during rotation.")
+                    Text("Without ▼ held, rotation, zoom, and pan affect only the iPad display; the PC screen is unchanged. Pen coordinates are mapped back to the same location on the PC during rotation.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Text("Move three fingers to pan the display. Lift them without moving to use the three-finger tap (redo).")
+                    Text("Hold ▼ next to the gear to send two-finger zoom and rotation plus three-finger pan to the PC as touch gestures. While it is held, the iPad view is not transformed, tap shortcuts and one-finger drawing are not used, and finger touches go to the PC. Apple Pencil still draws. The button appears while connected to a supported PC. PC FoxPen 0.13.0 or later and touch gestures in the target app (for example Krita) are required.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Text("Without ▼ held, move three fingers to pan the display. Lift them without moving to use the three-finger tap (redo).")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -1044,14 +1048,14 @@ struct FoxPenSettingsView: View {
                     Text("Taps send shortcuts through the PC's virtual keyboard. Use FoxPen 0.8.0 or later on the PC and keep the target window, such as Krita, in front. If the PC is older, turn tap gestures off.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Text("Two- and three-finger taps do not move the display. Zoom, rotation, and pan are performed only when you move your fingers to pinch, rotate, or swipe with two fingers (or pan with three fingers).")
+                    Text("Without ▼ held, two- and three-finger taps do not move the display. Zoom, rotation, and pan are performed only when you move your fingers to pinch, rotate, or swipe with two fingers (or pan with three fingers).")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
 
                 Section("Generic stylus") {
                     Toggle("Draw with one finger", isOn: $settings.config.genericStylus)
-                    Text("Apple Pencil draws immediately regardless of this setting. Turn this on to draw with a generic stylus or with a pen that iPadOS reports as a finger. When off, fingers are used only for display gestures. Even when on, two-finger zoom, rotation, and tap gestures remain available. Drawing starts with a short delay to distinguish it from two-finger gestures; if you place the second finger late, a short line can remain. If you rest your palm, turn on palm rejection below.")
+                    Text("Apple Pencil draws immediately regardless of this setting. Turn this on to draw with a generic stylus or with a pen that iPadOS reports as a finger. When off, fingers are used only for display and PC gestures. Even when on, two-finger zoom, rotation, and tap gestures remain available. Drawing starts with a short delay to distinguish it from two-finger gestures; if you place the second finger late, a short line can remain. If you rest your palm, turn on palm rejection below.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -1086,7 +1090,7 @@ struct FoxPenSettingsView: View {
                     Button("Reset position to lower left") {
                         settings.resetButtonPosition()
                     }
-                    Text("You can drag the button freely with your finger.")
+                    Text("Drag the gear to move both floating buttons. The ▼ button appears when the PC supports touch gestures.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -1158,6 +1162,7 @@ struct PenLayer: UIViewRepresentable {
     let link: FoxPenLink
     let settings: FoxPenSettings
     let interactionSerial: Int
+    let pcGestureAvailable: Bool
     let onOpenSettings: () -> Void
 
     func makeUIView(context: Context) -> PenView {
@@ -1169,6 +1174,7 @@ struct PenLayer: UIViewRepresentable {
         view.backgroundColor = .clear
         view.isMultipleTouchEnabled = true
         view.prepareForDisplay()
+        view.setPCGestureAvailable(pcGestureAvailable)
         return view
     }
 
@@ -1176,6 +1182,7 @@ struct PenLayer: UIViewRepresentable {
         view.link = link
         view.settings = settings
         view.onOpenSettings = onOpenSettings
+        view.setPCGestureAvailable(pcGestureAvailable)
         if view.interactionSerial != interactionSerial {
             view.interactionSerial = interactionSerial
             view.resetInteractionState()
@@ -1189,6 +1196,7 @@ struct PenLayer: UIViewRepresentable {
 final class SettingsGearButton: UIView {
     var onTap: (() -> Void)?
     var onDrop: ((CGPoint) -> Void)?
+    var onMove: ((CGPoint) -> Void)?
 
     private let gear = UIImageView()
     private var trackingTouch: UITouch?
@@ -1268,6 +1276,7 @@ final class SettingsGearButton: UIView {
         }
         if moved {
             center = CGPoint(x: startCenter.x + dx, y: startCenter.y + dy)
+            onMove?(center)
         }
     }
 
@@ -1302,6 +1311,100 @@ final class SettingsGearButton: UIView {
     }
 }
 
+/// Hold-only button beside the gear. While it is held, finger gestures are
+/// forwarded to the PC instead of moving the iPad display.
+final class PCGestureButton: UIView {
+    var onHoldChanged: ((Bool) -> Void)?
+
+    private let arrow = UIImageView()
+    private var trackingTouch: UITouch?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isMultipleTouchEnabled = false
+        backgroundColor = UIColor.black.withAlphaComponent(0.62)
+        layer.cornerRadius = min(frame.width, frame.height) / 2
+        layer.borderWidth = 2
+        layer.borderColor = UIColor.systemOrange.withAlphaComponent(0.9).cgColor
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.45
+        layer.shadowRadius = 8
+        layer.shadowOffset = CGSize(width: 0, height: 2)
+        arrow.image = UIImage(systemName: "arrowtriangle.down.fill",
+                              withConfiguration: UIImage.SymbolConfiguration(
+                                  pointSize: 22, weight: .bold))
+        arrow.tintColor = UIColor.white.withAlphaComponent(0.92)
+        arrow.contentMode = .scaleAspectFit
+        arrow.isUserInteractionEnabled = false
+        addSubview(arrow)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityLabel = "PC gestures"
+        accessibilityHint = "Hold to send two-finger zoom and rotation and three-finger pan to the PC."
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        arrow.frame = bounds.insetBy(dx: 16, dy: 16)
+        layer.shadowPath = UIBezierPath(ovalIn: bounds).cgPath
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        let radius = min(bounds.width, bounds.height) / 2
+        guard radius > 0 else { return false }
+        let dx = point.x - bounds.midX
+        let dy = point.y - bounds.midY
+        return dx * dx + dy * dy <= radius * radius
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard trackingTouch == nil,
+              let touch = touches.first(where: { $0.type == .direct }) else { return }
+        trackingTouch = touch
+        setPressed(true)
+        onHoldChanged?(true)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = trackingTouch,
+              touches.contains(where: { $0 === touch }) else { return }
+        finishTracking()
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard trackingTouch != nil else { return }
+        finishTracking()
+    }
+
+    /// Release the mode if the connection or view state changes while it is held.
+    func cancelTracking() {
+        guard trackingTouch != nil else { return }
+        finishTracking()
+    }
+
+    private func finishTracking() {
+        trackingTouch = nil
+        setPressed(false)
+        onHoldChanged?(false)
+    }
+
+    private func setPressed(_ pressed: Bool) {
+        backgroundColor = pressed
+            ? UIColor.systemOrange.withAlphaComponent(0.95)
+            : UIColor.black.withAlphaComponent(0.62)
+        arrow.tintColor = pressed
+            ? UIColor.black.withAlphaComponent(0.85)
+            : UIColor.white.withAlphaComponent(0.92)
+        transform = pressed
+            ? CGAffineTransform(scaleX: 0.94, y: 0.94)
+            : .identity
+    }
+}
+
 final class PenView: UIView {
     weak var link: FoxPenLink?
     var settings: FoxPenSettings?
@@ -1312,7 +1415,13 @@ final class PenView: UIView {
     private var last = CGPoint.zero
     private let settingsButton = SettingsGearButton(
         frame: CGRect(x: 0, y: 0, width: 54, height: 54))
+    private let pcGestureButton = PCGestureButton(
+        frame: CGRect(x: 0, y: 0, width: 54, height: 54))
     private var settingsButtonInstalled = false
+    private var pcGestureAvailable = false
+    private var pcGestureHeld = false
+    private var pcTouchIDs: [UITouch: Int] = [:]
+    private var pcTouchesSent = false
 
     private var genericTouch: UITouch?
     private var genericLast = CGPoint.zero
@@ -1336,6 +1445,7 @@ final class PenView: UIView {
     private var transformStartAngle: CGFloat = 0
     private var transformCanRotate = false
     private var transformFingerCount = 0
+    private static let maxPCTouches = 5
 
     /// Delay before one-finger drawing starts. It reduces confusion with two-finger gestures.
     private static let genericStartDelay = DispatchTimeInterval.milliseconds(80)
@@ -1354,7 +1464,13 @@ final class PenView: UIView {
         settingsButton.onDrop = { [weak self] center in
             self?.moveSettingsButton(to: center)
         }
+        settingsButton.onMove = { [weak self] _ in self?.positionPCGestureButton() }
+        pcGestureButton.onHoldChanged = { [weak self] held in
+            self?.setPCGestureHeld(held)
+        }
         addSubview(settingsButton)
+        addSubview(pcGestureButton)
+        pcGestureButton.isHidden = true
         positionSettingsButton()
     }
 
@@ -1374,6 +1490,94 @@ final class PenView: UIView {
             x: bounds.width * CGFloat(cfg.buttonX),
             y: bounds.height * CGFloat(cfg.buttonY))
         settingsButton.alpha = CGFloat(cfg.buttonOpacity)
+        positionPCGestureButton()
+    }
+
+    /// Keep the hold button beside the gear, flipping to its left near the right edge.
+    private func positionPCGestureButton() {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        pcGestureButton.alpha = CGFloat(config.buttonOpacity)
+        let gap: CGFloat = 8
+        let margin: CGFloat = 4
+        let radius = pcGestureButton.bounds.width / 2
+        let right = settingsButton.center.x + settingsButton.bounds.width / 2 + gap + radius
+        let left = settingsButton.center.x - settingsButton.bounds.width / 2 - gap - radius
+        var x = right + radius <= bounds.width - margin ? right : left
+        x = min(max(x, radius + margin), bounds.width - radius - margin)
+        pcGestureButton.center = CGPoint(x: x, y: settingsButton.center.y)
+    }
+
+    /// The PC advertises touch gesture support in the video frame header.
+    func setPCGestureAvailable(_ available: Bool) {
+        guard available != pcGestureAvailable else { return }
+        pcGestureAvailable = available
+        pcGestureButton.isHidden = !available
+        if !available {
+            pcGestureButton.cancelTracking()
+            setPCGestureHeld(false)
+        }
+        positionPCGestureButton()
+    }
+
+    private func setPCGestureHeld(_ held: Bool) {
+        if held && !pcGestureAvailable {
+            pcGestureButton.cancelTracking()
+            return
+        }
+        guard held != pcGestureHeld else { return }
+        pcGestureHeld = held
+        cancelFingerGesture()
+    }
+
+    private func releasePCTouches(send: Bool = true) {
+        if send && pcTouchesSent {
+            link?.sendTouchSnapshot([])
+        }
+        pcTouchesSent = false
+        pcTouchIDs.removeAll()
+    }
+
+    /// Send the current non-palm fingers as one snapshot while the hold button is down.
+    /// Fewer than two visible contacts are withheld so a single finger cannot paint on the PC.
+    private func updatePCTouches() {
+        guard pcGestureHeld, pcGestureAvailable, pen == nil, let link = link else {
+            releasePCTouches()
+            return
+        }
+        var candidates: [(touch: UITouch, point: CGPoint)] = []
+        for touch in fingers {
+            guard let location = point(touch) else { continue }
+            candidates.append((touch, location))
+            if candidates.count == Self.maxPCTouches { break }
+        }
+        guard candidates.count >= 2 else {
+            releasePCTouches()
+            return
+        }
+        let candidateTouches = Set(candidates.map { $0.touch })
+        pcTouchIDs = pcTouchIDs.filter { candidateTouches.contains($0.key) }
+        var used = Set(pcTouchIDs.values)
+        var contacts: [(id: Int, point: CGPoint)] = []
+        for candidate in candidates {
+            let id: Int
+            if let existing = pcTouchIDs[candidate.touch] {
+                id = existing
+            } else if let free = (0..<Self.maxPCTouches).first(where: { !used.contains($0) }) {
+                pcTouchIDs[candidate.touch] = free
+                used.insert(free)
+                id = free
+            } else {
+                continue
+            }
+            contacts.append((id: id, point: candidate.point))
+        }
+        guard contacts.count >= 2 else {
+            releasePCTouches()
+            return
+        }
+        contacts.sort { $0.id < $1.id }
+        link.sendTouchSnapshot(contacts)
+        pcTouchesSent = true
     }
 
     private func moveSettingsButton(to center: CGPoint) {
@@ -1444,11 +1648,14 @@ final class PenView: UIView {
 
     /// Do not leave stale touches behind when the connection drops or the app goes to the background.
     func resetInteractionState() {
+        pcGestureHeld = false
+        pcGestureButton.cancelTracking()
+        releasePCTouches(send: false)
         pen = nil
         palmTouches.removeAll()
         cancelGenericCandidate()
         endGenericTouch(sendLift: false)
-        resetFingerTracking()
+        resetFingerTracking(sendTouchRelease: false)
     }
 
     /// Even if a Pencil end event is missed, do not leave stale state for the next finger input.
@@ -1508,6 +1715,10 @@ final class PenView: UIView {
         if fingers.count > 1 {
             cancelGenericCandidate()
             endGenericTouch()
+        }
+        if pcGestureHeld {
+            updatePCTouches()
+            return
         }
         prepareTransformForCurrentFingers()
 
@@ -1588,6 +1799,10 @@ final class PenView: UIView {
         guard !direct.isEmpty, !fingers.isEmpty else { return }
         if pen != nil {
             cancelFingerGesture()
+            return
+        }
+        if pcGestureHeld {
+            updatePCTouches()
             return
         }
         let cfg = config
@@ -1751,7 +1966,10 @@ final class PenView: UIView {
             }
         }
         if removedFinger {
-            if fingers.isEmpty {
+            if pcGestureHeld {
+                updatePCTouches()
+                if fingers.isEmpty { resetFingerTracking() }
+            } else if fingers.isEmpty {
                 finishFingers()
             } else {
                 prepareTransformForCurrentFingers()
@@ -1769,12 +1987,18 @@ final class PenView: UIView {
         }
         gestureMoved = true
         invalidateTransformBasis()
+        if pcGestureHeld {
+            updatePCTouches()
+            if fingers.isEmpty { resetFingerTracking() }
+            return
+        }
         if fingers.isEmpty { resetFingerTracking() }
     }
 
     private func cancelFingerGesture() {
         cancelGenericCandidate()
         endGenericTouch()
+        releasePCTouches()
         fingers.removeAll()
         fingerStarts.removeAll()
         palmTouches.removeAll()
@@ -1786,6 +2010,10 @@ final class PenView: UIView {
     }
 
     private func finishFingers() {
+        guard !pcGestureHeld else {
+            resetFingerTracking()
+            return
+        }
         let cfg = config
         let elapsed = Date().timeIntervalSinceReferenceDate - firstFingerAt
         let suppressed = pen != nil
@@ -1801,9 +2029,10 @@ final class PenView: UIView {
         resetFingerTracking()
     }
 
-    private func resetFingerTracking() {
+    private func resetFingerTracking(sendTouchRelease: Bool = true) {
         cancelGenericCandidate()
         endGenericTouch()
+        releasePCTouches(send: sendTouchRelease)
         fingers.removeAll()
         fingerStarts.removeAll()
         firstFingerAt = 0
@@ -1818,7 +2047,7 @@ final class PenView: UIView {
     /// Hold one-finger contact briefly and start drawing only if no second finger arrives.
     private func scheduleGenericStart(for touch: UITouch) {
         guard genericTouch == nil, genericCandidate == nil,
-              config.genericStylus, pen == nil,
+              config.genericStylus, pen == nil, !pcGestureHeld,
               let samplePoint = point(touch) else { return }
         genericCandidate = touch
         genericSamples = [(point: samplePoint, pressure: pressureValue(for: touch))]
@@ -1931,6 +2160,7 @@ final class FoxPenLink: ObservableObject {
     @Published var awaitingAuth = false
     @Published var display = DisplayTransform()
     @Published private(set) var interactionSerial = 0
+    @Published private(set) var supportsPCTouch = false
 
     private var listener: NWListener?
     private var peer: NWConnection?
@@ -2086,6 +2316,7 @@ final class FoxPenLink: ObservableObject {
         awaitingAuth = false
         authCode = ""
         image = nil
+        supportsPCTouch = false
         buffer.removeAll(keepingCapacity: true)
         expected = 0
         status = "Waiting for USB"
@@ -2119,6 +2350,7 @@ final class FoxPenLink: ObservableObject {
             peer = nil
             old.cancel()
         }
+        supportsPCTouch = false
         peer = connection
         connection.stateUpdateHandler = { [weak self, weak connection] state in
             guard let self = self, let connection = connection, self.peer === connection else { return }
@@ -2147,6 +2379,7 @@ final class FoxPenLink: ObservableObject {
         image = nil
         awaitingAuth = false
         authCode = ""
+        supportsPCTouch = false
         buffer.removeAll(keepingCapacity: true)
         expected = 0
         status = "Waiting for USB reconnect"
@@ -2176,6 +2409,19 @@ final class FoxPenLink: ObservableObject {
         send("K redo\n")
     }
 
+    /// Send all forwarded finger contacts as one PC touch frame. An empty list lifts them.
+    func sendTouchSnapshot(_ contacts: [(id: Int, point: CGPoint)]) {
+        guard image != nil, supportsPCTouch else { return }
+        var text = "T \(contacts.count)"
+        let locale = Locale(identifier: "en_US_POSIX")
+        for contact in contacts {
+            let x = String(format: "%.4f", locale: locale, Double(contact.point.x))
+            let y = String(format: "%.4f", locale: locale, Double(contact.point.y))
+            text += " \(contact.id) \(x) \(y)"
+        }
+        send(text + "\n")
+    }
+
     /// Called when the iPad screen's "Connect" button is tapped once. The PC chooses
     /// only the listener that returned this AUTH. App Preview cannot see the screen, so it cannot be tapped.
     func confirmAuth() {
@@ -2196,7 +2442,9 @@ final class FoxPenLink: ObservableObject {
             self.buffer.append(data)
             if self.expected == 0 && self.buffer.count == 4 {
                 let header = self.buffer.reduce(0) { $0 * 256 + Int($1) }
-                self.expected = header & 0xFFFFFF  // The upper 8 bits are unused.
+                let supported = ((header >> 24) & 0x01) != 0
+                if self.supportsPCTouch != supported { self.supportsPCTouch = supported }
+                self.expected = header & 0xFFFFFF  // The upper 8 bits carry feature flags.
                 self.buffer.removeAll(keepingCapacity: true)
                 guard (1...16000000).contains(self.expected) else { self.reset(connection); return }
             } else if self.buffer.count == self.expected {

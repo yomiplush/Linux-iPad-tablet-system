@@ -14,6 +14,40 @@ import foxpen as f
 
 JPEG = bytes.fromhex('ffd80102ffd9')
 
+TOUCH_CODES = types.SimpleNamespace(
+    EV_KEY=1, EV_ABS=3, BTN_TOUCH=330,
+    ABS_X=0, ABS_Y=1, ABS_MT_SLOT=47, ABS_MT_TRACKING_ID=57,
+    ABS_MT_TOUCH_MAJOR=48, ABS_MT_POSITION_X=53, ABS_MT_POSITION_Y=54,
+    BUS_USB=3, INPUT_PROP_DIRECT=1)
+
+
+class FakeTouchUI:
+    def __init__(self):
+        self.events = []
+        self.syns = 0
+        self.closed = False
+
+    def write(self, kind, code, value):
+        self.events.append((kind, code, value))
+
+    def syn(self):
+        self.syns += 1
+
+    def close(self):
+        self.closed = True
+
+
+class FakeGestureDevice:
+    def __init__(self):
+        self.updates = []
+        self.clears = 0
+
+    def update(self, contacts):
+        self.updates.append(contacts)
+
+    def clear(self):
+        self.clears += 1
+
 
 class SampleTests(unittest.TestCase):
     def test_pressure(self):
@@ -37,10 +71,36 @@ class FrameTests(unittest.TestCase):
     def test_header(self):
         self.assertEqual(f.frame(JPEG), bytes.fromhex('00000006') + JPEG)
 
+    def test_feature_flag(self):
+        self.assertEqual(f.frame(JPEG, f.FRAME_FLAG_TOUCH),
+                         bytes.fromhex('01000006') + JPEG)
+
     def test_rejects(self):
         for data in (b'', b'\xff\xd8', b'\xff\xd8abc', b'\xff\xd8' + b'x' * f.MAX_FRAME + b'\xff\xd9'):
             with self.assertRaises(ValueError):
                 f.frame(data)
+
+
+class TouchSnapshotTests(unittest.TestCase):
+    def test_empty(self):
+        self.assertEqual(f.touch_snapshot(b'T 0\n'), [])
+
+    def test_contacts(self):
+        self.assertEqual(
+            f.touch_snapshot(b'T 2 1 0.75 0.5 0 0.25 0.125\n'),
+            [(1, 0.75, 0.5), (0, 0.25, 0.125)])
+
+    def test_invalid(self):
+        invalid = [
+            b'T\n', b'X 0\n', b'T x\n', b'T -1\n', b'T 6 0 0 0 1 0 0 2 0 0 3 0 0 4 0 0 5 0 0\n',
+            b'T 2 0 .5\n', b'T 2 0 .5 .5 0 .5 .5\n', b'T 2 0 .5 .5 0 .5 .5 9\n',
+            b'T 2 0 .5 .5 5 .5 .5\n',
+            b'T 1 0 1.1 .5\n', b'T 1 0 .5 -0.1\n', b'T 1 0 nan .5\n', b'T 1 0 .5 inf\n',
+            b'T 1 x .5 .5\n', b'T 1 0 y .5\n',
+        ]
+        for data in invalid:
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                f.touch_snapshot(data)
 
 
 class WriteTests(unittest.TestCase):
@@ -68,6 +128,92 @@ class WriteTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 2.0, 'Does not return after the deadline')
 
 
+class TouchscreenTests(unittest.TestCase):
+    def setUp(self):
+        self.ui = FakeTouchUI()
+        self.screen = f.VirtualTouchscreen(self.ui, TOUCH_CODES)
+
+    def test_contacts_and_moves(self):
+        self.screen.update([(1, .75, .5), (0, .25, .5)])
+        self.assertEqual(self.ui.events, [
+            (TOUCH_CODES.EV_KEY, TOUCH_CODES.BTN_TOUCH, 1),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_MT_SLOT, 0),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_MT_TRACKING_ID, 1),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_MT_TOUCH_MAJOR, 10),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_MT_POSITION_X, 8192),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_MT_POSITION_Y, 16384),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_MT_SLOT, 1),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_MT_TRACKING_ID, 2),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_MT_TOUCH_MAJOR, 10),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_MT_POSITION_X, 24575),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_MT_POSITION_Y, 16384),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_X, 8192),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_Y, 16384),
+        ])
+        self.ui.events.clear()
+        self.screen.update([(0, .3, .4)])
+        self.assertEqual(self.ui.events, [
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_MT_SLOT, 1),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_MT_TRACKING_ID, -1),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_MT_SLOT, 0),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_MT_POSITION_X, 9830),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_MT_POSITION_Y, 13107),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_X, 9830),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_Y, 13107),
+        ])
+        self.ui.events.clear()
+        self.screen.update([])
+        self.assertEqual(self.ui.events, [
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_MT_SLOT, 0),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_MT_TRACKING_ID, -1),
+            (TOUCH_CODES.EV_KEY, TOUCH_CODES.BTN_TOUCH, 0),
+        ])
+        self.assertEqual(self.ui.syns, 3)
+
+    def test_empty_snapshot_does_nothing(self):
+        self.screen.update([])
+        self.assertEqual(self.ui.events, [])
+        self.assertEqual(self.ui.syns, 0)
+
+    def test_close_releases_and_closes(self):
+        self.screen.update([(0, .5, .5)])
+        self.ui.events.clear()
+        self.screen.close()
+        self.assertEqual(self.ui.events, [
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_MT_SLOT, 0),
+            (TOUCH_CODES.EV_ABS, TOUCH_CODES.ABS_MT_TRACKING_ID, -1),
+            (TOUCH_CODES.EV_KEY, TOUCH_CODES.BTN_TOUCH, 0),
+        ])
+        self.assertTrue(self.ui.closed)
+
+    def test_device_is_direct_multitouch(self):
+        calls = []
+
+        class FakeUInput:
+            def __init__(self, events, **kwargs):
+                calls.append((events, kwargs))
+                self.closed = False
+
+            def close(self):
+                self.closed = True
+
+        fake = types.ModuleType('evdev')
+        fake.UInput = FakeUInput
+        fake.AbsInfo = lambda *args: args
+        fake.ecodes = TOUCH_CODES
+        with patch.dict(sys.modules, {'evdev': fake}):
+            device = f.touchscreen()
+        self.assertIsInstance(device, f.VirtualTouchscreen)
+        events, kwargs = calls[0]
+        self.assertEqual(kwargs['name'], 'FoxPen USB Touchscreen')
+        self.assertEqual(kwargs['input_props'], [TOUCH_CODES.INPUT_PROP_DIRECT])
+        self.assertIn(TOUCH_CODES.BTN_TOUCH, events[TOUCH_CODES.EV_KEY])
+        axes = {code for code, _ in events[TOUCH_CODES.EV_ABS]}
+        for code in (TOUCH_CODES.ABS_MT_SLOT, TOUCH_CODES.ABS_MT_TRACKING_ID,
+                     TOUCH_CODES.ABS_MT_POSITION_X, TOUCH_CODES.ABS_MT_POSITION_Y):
+            self.assertIn(code, axes)
+
+
 class LinkTests(unittest.TestCase):
     def test_ack_and_lift(self):
         link = f.Link(io.BytesIO(b'OK\nP 1 0 1 1\nP .5 .5 0 0\n'), 'ui', 1)
@@ -85,6 +231,39 @@ class LinkTests(unittest.TestCase):
         acked = []
         f.Link(io.BytesIO(b'OK\n'), None, 1, on_ack=lambda: acked.append(1)).serve()
         self.assertEqual(acked, [1])
+
+    def test_touch_snapshots_forwarded(self):
+        device = FakeGestureDevice()
+        link = f.Link(io.BytesIO(
+            b'T 2 0 .25 .5 1 .75 .5\n'
+            b'T 0\n'), None, 1, touchscreen=device)
+        link.serve()
+        self.assertEqual(device.updates, [
+            [(0, 0.25, 0.5), (1, 0.75, 0.5)],
+            [],
+        ])
+        self.assertEqual(device.clears, 1)
+        self.assertEqual(link.reason, 'eof')
+
+    def test_invalid_touch_snapshot_rejected(self):
+        device = FakeGestureDevice()
+        link = f.Link(io.BytesIO(b'T 2 0 .5 .5 0 .5 1.1\n'), None, 1,
+                      touchscreen=device)
+        link.serve()
+        self.assertEqual(link.reason, 'packet')
+        self.assertEqual(device.clears, 1)
+
+    def test_touch_ignored_without_device(self):
+        link = f.Link(io.BytesIO(b'T 2 0 .5 .5 1 .5 .5\n'), None, 1)
+        link.serve()
+        self.assertEqual(link.reason, 'eof')
+
+    def test_frame_feature_flag_matches_device(self):
+        self.assertEqual(f.Link(io.BytesIO(b''), None, 1).frame_flags, 0)
+        self.assertEqual(
+            f.Link(io.BytesIO(b''), None, 1,
+                   touchscreen=FakeGestureDevice()).frame_flags,
+            f.FRAME_FLAG_TOUCH)
 
     def test_packet_rejected(self):
         link = f.Link(io.BytesIO(b'P 0 0 0 1\nZ 1 2 3 4\n'), 'ui', 1)
@@ -299,6 +478,19 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(len(stats.acks), 2)
         self.assertLess(max(stats.acks), 0.05)
         self.assertIsNone(link.reason)
+
+    def test_touch_frame_flag(self):
+        link = AutoAckLink()
+        link.frame_flags = f.FRAME_FLAG_TOUCH
+        channel = AutoAckChannel(link, limit=1)
+        args = f.options(['--fps', '60'])
+        args.ack_timeout = 0.5
+        args.write_timeout = 0.5
+        with patch.object(f.sp, 'check_output', return_value=JPEG):
+            f.stream(channel, link, 'DP-1', args, f.Stats())
+        self.assertEqual(len(channel.sent), 1)
+        self.assertEqual(channel.sent[0][:4], bytes.fromhex('01000006'))
+        self.assertEqual(channel.sent[0][4:], JPEG)
 
 
 class OptionTests(unittest.TestCase):

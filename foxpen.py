@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""FoxPen USB 0.12 — PC side.
+"""FoxPen USB 0.13 — PC side.
 
 On Wayland (niri / Hyprland / sway), outputs are captured as JPEG with grim;
 on X11 with maim, then sent to the iPad over USB (inetcat / usbmuxd). P events
@@ -23,6 +23,8 @@ from contextlib import ExitStack
 
 MAX_FRAME = 16_000_000
 LINE_LIMIT = 160
+MAX_TOUCH_POINTS = 5
+FRAME_FLAG_TOUCH = 0x01
 PORT = 49321
 HELLO_TIMEOUT = 8.0
 SCAN_PORTS = 10
@@ -255,6 +257,88 @@ def keyboard():
         name='FoxPen USB Keyboard', bustype=e.BUS_USB)
 
 
+def touchscreen():
+    """Create the virtual touchscreen used for PC-side gesture passthrough."""
+    from evdev import AbsInfo, UInput, ecodes as e
+
+    def axis(code, top):
+        return code, AbsInfo(0, 0, top, 0, 0, 0)
+
+    ui = UInput(
+        {e.EV_KEY: [e.BTN_TOUCH],
+         e.EV_ABS: [axis(e.ABS_X, 32767),
+                    axis(e.ABS_Y, 32767),
+                    axis(e.ABS_MT_SLOT, MAX_TOUCH_POINTS - 1),
+                    axis(e.ABS_MT_TRACKING_ID, 65535),
+                    axis(e.ABS_MT_POSITION_X, 32767),
+                    axis(e.ABS_MT_POSITION_Y, 32767),
+                    axis(e.ABS_MT_TOUCH_MAJOR, 255)]},
+        name='FoxPen USB Touchscreen', bustype=e.BUS_USB,
+        input_props=[e.INPUT_PROP_DIRECT])
+    return VirtualTouchscreen(ui)
+
+
+class VirtualTouchscreen:
+    """Translate contact snapshots into a virtual multitouch touchscreen.
+
+    Contacts are (id, x, y) with normalized coordinates. Each update is one
+    input frame; contacts missing from the snapshot are lifted.
+    """
+
+    def __init__(self, ui, events=None):
+        self.ui = ui
+        self.events = events
+        self.active = {}
+        self.next_tracking = 1
+
+    def _codes(self):
+        if self.events is None:
+            from evdev import ecodes
+            self.events = ecodes
+        return self.events
+
+    def update(self, contacts):
+        contacts = sorted(contacts)
+        if not contacts and not self.active:
+            return
+        e = self._codes()
+        before = bool(self.active)
+        ids = {ident for ident, _, _ in contacts}
+        if contacts and not before:
+            self.ui.write(e.EV_KEY, e.BTN_TOUCH, 1)
+        for ident in sorted(self.active):
+            if ident not in ids:
+                self.ui.write(e.EV_ABS, e.ABS_MT_SLOT, ident)
+                self.ui.write(e.EV_ABS, e.ABS_MT_TRACKING_ID, -1)
+                del self.active[ident]
+        for ident, x, y in contacts:
+            self.ui.write(e.EV_ABS, e.ABS_MT_SLOT, ident)
+            if ident not in self.active:
+                tracking = self.next_tracking
+                self.next_tracking = self.next_tracking % 65535 + 1
+                self.active[ident] = tracking
+                self.ui.write(e.EV_ABS, e.ABS_MT_TRACKING_ID, tracking)
+                self.ui.write(e.EV_ABS, e.ABS_MT_TOUCH_MAJOR, 10)
+            self.ui.write(e.EV_ABS, e.ABS_MT_POSITION_X, round(32767 * x))
+            self.ui.write(e.EV_ABS, e.ABS_MT_POSITION_Y, round(32767 * y))
+        if contacts:
+            _, first_x, first_y = min(contacts, key=lambda contact: contact[0])
+            self.ui.write(e.EV_ABS, e.ABS_X, round(32767 * first_x))
+            self.ui.write(e.EV_ABS, e.ABS_Y, round(32767 * first_y))
+        else:
+            self.ui.write(e.EV_KEY, e.BTN_TOUCH, 0)
+        self.ui.syn()
+
+    def clear(self):
+        self.update([])
+
+    def close(self):
+        try:
+            self.clear()
+        finally:
+            self.ui.close()
+
+
 SHORTCUTS = {
     b'undo': ('KEY_LEFTCTRL', 'KEY_Z'),
     b'redo': ('KEY_LEFTCTRL', 'KEY_LEFTSHIFT', 'KEY_Z'),
@@ -302,6 +386,38 @@ def sample(line, gamma, screen=None):
             max(1, round(4095 * p ** gamma)) if down else 0, down)
 
 
+def touch_snapshot(line):
+    """Parse a T snapshot: T count followed by count triples of id x y."""
+    parts = line.split()
+    if len(parts) < 2 or parts[0] != b'T':
+        raise ValueError('Invalid touch snapshot')
+    try:
+        count = int(parts[1])
+    except ValueError:
+        raise ValueError('Invalid touch count') from None
+    if count < 0 or count > MAX_TOUCH_POINTS:
+        raise ValueError('Invalid touch count')
+    if len(parts) != 2 + count * 3:
+        raise ValueError('Invalid touch snapshot')
+    contacts = []
+    used = set()
+    for offset in range(count):
+        try:
+            ident = int(parts[2 + offset * 3])
+            x = float(parts[3 + offset * 3])
+            y = float(parts[4 + offset * 3])
+        except ValueError:
+            raise ValueError('Invalid touch value') from None
+        if ident < 0 or ident >= MAX_TOUCH_POINTS or ident in used:
+            raise ValueError('Invalid touch id')
+        if not (math.isfinite(x) and math.isfinite(y)
+                and 0 <= x <= 1 and 0 <= y <= 1):
+            raise ValueError('Out of bounds')
+        used.add(ident)
+        contacts.append((ident, x, y))
+    return contacts
+
+
 def emit(ui, data):
     """Send one group of events synchronously."""
     from evdev import ecodes as e
@@ -314,13 +430,14 @@ def emit(ui, data):
     ui.syn()
 
 
-def frame(data):
+def frame(data, flags=0):
     """Build a 4-byte length prefix and the JPEG body."""
     if len(data) < 4 or len(data) > MAX_FRAME:
         raise ValueError('Invalid JPEG size')
     if not data.startswith(b'\xff\xd8') or not data.endswith(b'\xff\xd9'):
         raise ValueError('Invalid JPEG')
-    return struct.pack('!I', len(data)) + data
+    header = ((flags & 0xFF) << 24) | len(data)
+    return struct.pack('!I', header) + data
 
 
 def write_frame(fd, payload, timeout):
@@ -431,19 +548,22 @@ class AdaptiveFrameRate:
 
 
 class Link:
-    """Receive thread for pen input and tap shortcuts.
+    """Receive thread for pen input, touch gestures, and tap shortcuts.
 
     Keeps the stop reason and last coordinates, and always lifts the pen on exit.
     A stuck button would leave a line drawing in Krita, so release is in finally.
     """
 
-    def __init__(self, stream, ui, gamma, on_ack=None, screen=None, keyboard=None):
+    def __init__(self, stream, ui, gamma, on_ack=None, screen=None, keyboard=None,
+                 touchscreen=None):
         self.stream = stream
         self.ui = ui
         self.gamma = gamma
         self.screen = screen
         self.on_ack = on_ack
         self.keyboard = keyboard
+        self.touchscreen = touchscreen
+        self.frame_flags = FRAME_FLAG_TOUCH if touchscreen is not None else 0
         self.ready = threading.Event()
         self.stop = threading.Event()
         self.reason = None
@@ -489,6 +609,14 @@ class Link:
                         except OSError as exc:
                             print(f'Virtual keyboard input failed: {exc}', file=sys.stderr)
                     continue
+                if line.startswith(b'T '):
+                    contacts = touch_snapshot(line)
+                    if self.touchscreen is not None:
+                        try:
+                            self.touchscreen.update(contacts)
+                        except OSError as exc:
+                            print(f'Virtual touchscreen input failed: {exc}', file=sys.stderr)
+                    continue
                 point = sample(line, self.gamma, self.screen)
                 self.last = point[:2]
                 if self.ui is None:
@@ -502,6 +630,11 @@ class Link:
             self.ready.set()
             if self.ui is not None:
                 emit(self.ui, (*self.last, 0, 0))
+            if self.touchscreen is not None:
+                try:
+                    self.touchscreen.clear()
+                except OSError:
+                    pass
 
 
 def capture_command(output, args=None, probe=False):
@@ -877,7 +1010,7 @@ def stream(channel, link, output, args, stats):
                 try:
                     data = sp.check_output(
                         capture_command(output, args), timeout=args.capture_timeout)
-                    payload = frame(data)
+                    payload = frame(data, getattr(link, 'frame_flags', 0))
                 except (sp.TimeoutExpired, sp.CalledProcessError, OSError, ValueError):
                     attempts += 1
                     if attempts > CAPTURE_RETRIES:
@@ -973,6 +1106,7 @@ def run(argv=None):
         if args.probe:
             ui = None
             keyboard_ui = None
+            touch_ui = None
         else:
             try:
                 ui = tablet()
@@ -985,6 +1119,13 @@ def run(argv=None):
             except (ImportError, OSError) as exc:
                 keyboard_ui = None
                 print(f'Cannot create the virtual keyboard. Two- and three-finger tap gestures are disabled: {exc}',
+                      file=sys.stderr)
+            try:
+                touch_ui = touchscreen()
+                stack.callback(touch_ui.close)
+            except (ImportError, OSError) as exc:
+                touch_ui = None
+                print(f'Cannot create the virtual touchscreen. PC gesture mode is disabled: {exc}',
                       file=sys.stderr)
         while True:
             try:
@@ -1018,7 +1159,7 @@ def run(argv=None):
                             item['channel'].close()
                     channel = candidate['channel']
                     link = Link(channel.reader, ui, args.gamma, screen=chosen,
-                                keyboard=keyboard_ui).start()
+                                keyboard=keyboard_ui, touchscreen=touch_ui).start()
                     route = 'USB'
                     print(f'Streaming {chosen["name"]} {chosen["width"]}x{chosen["height"]}'
                           f' ({route} / mirror / {chosen["capture"]} / port {candidate["port"]})'
