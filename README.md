@@ -112,7 +112,7 @@ sudo zypper --non-interactive install python3-gobject typelib-1_0-Gtk-4_0 \
 - **既定値と設定移行**。`--fps` の既定を24から60へ変更した。GUI の保存済み設定が旧既定の24のままなら、0.11.0 で一度だけ60へ移行する。0.11.0 の GUI で明示的に24にした設定はそのままにする。コマンドラインで `--fps 24` を指定すれば、従来どおり上限24で動く。
 - **互換性**。FOX1/FOX2/AUTH/P/K の形式は 0.10.0 から変えない。iPad アプリ 0.10.0 と PC 0.11.0、iPad アプリ 0.11.0 と PC 0.10.0 を組み合わせても同じ形式で動く。フレームレートの自動調整は PC 側だけの変更で、iPad アプリの更新はパーム処理と版表示のため。
 - **テスト**。Linux 側のテストは110件成功した。パーム接触だけで指ジェスチャーを止めないためのソース回帰テスト、受信確認時間がfpsの待ちを含まないこと、実測からの目標fps計算、旧GUI設定の移行、GUIコマンドの既定値を追加した。iOS 16 向けのビルドは GitHub Actions の macOS 15 Intel ランナー（Xcode 16.4）で成功し、IPA は 0.11.0/build 17、MinimumOSVersion 16.0、iPad 専用、符号なしを確認した。iPadOS 16 実機でのパーム中の指操作は実機未確認。
-- **リリース**。GitHub Actions の macOS 15 Intel ランナー（Xcode 16.4）で 0.11.0 build 17 の符号なし IPA、Linux ランナーで AppImage をビルドし、Release v0.11.0 に添付した。AppImage の同梱 PC ファイルがリポジトリと一致すること、隔離 HOME での AppImage と `FOXPEN_REF=v0.11.0` の curl 導入を確認した。
+- **リリース**。GitHub Actions の macOS 15 Intel ランナー（Xcode 16.4）で 0.11.0 build 17 の符号なし IPA、Linux ランナーで AppImage をビルドし、Release v0.11.0 に添付した。AppImage の同梱 PC ファイルがリポジトリと一致すること、隔離 HOME での AppImage と `FOXPEN_REF=v0.11.0` の curl 導入を確認した。ThinkPad の PC と Web サイトにも配備した。
 
 ## 0.10.0 の変更
 

@@ -28,7 +28,7 @@ PC 側は画面取得と USB の受信確認を実測してフレームレート
 - GitHub Actions の macOS 15 Intel ランナー（Xcode 16.4）で IPA、Linux ランナーで
   AppImage をビルドし、Release v0.11.0 に添付した。AppImage の同梱 PC ファイルが
   リポジトリと一致すること、隔離 HOME での AppImage と `FOXPEN_REF=v0.11.0` の
-  curl 導入を確認した
+  curl 導入を確認した。ThinkPad の PC と Web サイトにも配備した
 - 互換性: FOX1/FOX2/AUTH/P/K の形式は 0.10.0 から変えない。iPad アプリ 0.10.0 と
   PC 0.11.0、iPad アプリ 0.11.0 と PC 0.10.0 を組み合わせても同じ形式で動く。
   フレームレート自動調整は PC 側だけの変更
