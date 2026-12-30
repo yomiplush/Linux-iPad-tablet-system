@@ -14,7 +14,7 @@ Usage:
   curl -fsSL https://raw.githubusercontent.com/yomiplush/Linux-iPad-tablet-system/main/bootstrap.sh | bash
 
 Environment:
-  FOXPEN_REF=v0.12.0        branch or tag to fetch (default: main)
+  FOXPEN_REF=v0.13.0        branch or tag to fetch (default: main)
   FOXPEN_INSTALL_DEPS=1     install missing system packages without asking
   FOXPEN_PYTHON=python3     Python used for the GUI
 EOF

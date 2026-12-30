@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.0 — 2026-12-30
+
+**Hold ▼ beside the settings gear to send two-finger zoom and rotation plus three-finger pan to the PC as touch gestures.**
+
+- **PC gesture mode.** The iPad app adds a round ▼ button next to the settings gear. It appears only when the connected PC advertises touch passthrough. While it is held, two-finger pinch and rotation and three-finger pan go to a virtual touchscreen on the PC; releasing it returns to iPad-local gestures. The iPad view does not transform, tap shortcuts and one-finger drawing are suppressed, and contacts with fewer than two visible fingers are withheld so a single finger cannot paint on the PC. Apple Pencil continues to draw. The button follows the gear when dragged.
+- **Virtual touchscreen.** The PC creates `FoxPen USB Touchscreen`, a direct-input multitouch uinput device with up to five contacts. The video header's top byte now carries feature flags: bit 0 means the touchscreen exists. While ▼ is held, the iPad sends normalized `T` contact snapshots; the PC converts them to `BTN_TOUCH` and multitouch slot events and lifts all contacts when forwarding stops. If the touchscreen cannot be created, video and pen input continue and the PC advertises no support.
+- **Compatibility.** FOX1, FOX2, AUTH, P, and K are unchanged. Older iPad apps ignore the high-bit flag and never send `T`. Older PCs leave the flag clear, so the 0.13.0 iPad hides ▼ and local gestures work as before. PC gesture mode requires both sides at 0.13.0 or later.
+- **Krita.** The Krita Default input profile maps Pan Canvas to Three Finger Drag and zoom/rotation to two-finger gestures. If touch paints instead of navigating, disable **Enable Touch Painting** in the Krita general settings.
+- **Tests and builds.** The Linux suite grows to 129 tests, adding the touch snapshot parser, virtual touchscreen event stream, header feature flag, normal-mode touch forwarding, and source regression checks for the hold-only, capability-gated button. The iPad app is 0.13.0 build 23 for iPadOS 16 or later and is unsigned; the PC is 0.13.0. The Linux PC checks and virtual touchscreen classification were verified on the ThinkPad. The final 0.13.0 device check for iPad and Krita is tracked in DESIGN.md.
+
 ## 0.12.0 — 2026-12-30
 
 **English throughout, and finger gestures now follow a strict tap-priority model.**
