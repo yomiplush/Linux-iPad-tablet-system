@@ -15,6 +15,7 @@ FoxPen 0.12.0 is English throughout: the iPad app, PC GUI, CLI, documentation, t
 - **Three-finger pan.** Drag with three fingers to pan the display. A three-finger tap still sends redo (Ctrl+Shift+Z).
 - **Procreate-style tap priority.** Two-finger tap sends undo (Ctrl+Z), three-finger tap sends redo (Ctrl+Shift+Z). While a tap is still possible, the display never moves. Two-finger zoom, rotation, and pan begin only after the fingers move more than **8 pt** (per finger, between fingers, or at the midpoint) or rotate more than **4 degrees**. Three-finger pan uses the same 8 pt movement boundary. Once a gesture crosses these boundaries it is treated as a transform, not a tap.
 - **Verification.** The gesture behavior was confirmed on an iPad by the maintainer. The Linux test suite has 113 tests. The final iPad app is 0.12.0 build 22 for iPadOS 16 or later.
+- **Update the iPad app.** The gesture fixes and English interface are in the iPad app. Updating only the PC leaves the previous iPad gestures in place.
 
 ## Supported iPads and pens
 
@@ -223,6 +224,8 @@ bash run.sh --probe      # show pressure values without a virtual pen
 
 For other distributions, use `bash install-deps.sh --check` / `--install`. X11 needs `maim` and `xorg-xrandr` instead of grim; sway needs `swaymsg`. GNOME / KDE Wayland is not supported; choose an X11 session.
 
+If `install.sh` created `~/.local/share/foxpen/venv` because the system Python lacks python-evdev, prefix these commands with `PYTHON=~/.local/share/foxpen/venv/bin/python` (or put that venv's `bin` directory first on `PATH`).
+
 The PC searches ports 49321 through 49330. The iPad normally shows `Waiting for USB`. Tap Connect on the iPad (or enter the six-digit code in the PC window for an old app). The authentication code protects the connection against accidental pairing but is not encryption or mutual authentication; use only a trusted device.
 
 To test the input path, press lightly and then firmly on the iPad screen while Krita is in front. `--probe` prints four columns: X, Y, pressure, and contact. The third column changes with force, and the second-to-last column becomes 0 0 when released. 4095 is the uinput maximum, not the pen's physical resolution.
@@ -317,6 +320,7 @@ Exit 0 is a normal stop, including Ctrl+C. Exit 1 is an argument or environment 
 - Linux backend, GUI, watcher, tests, and distribution scripts are in the repository root.
 - Design and verification plan: [DESIGN.md](DESIGN.md).
 - Build CI: GitHub Actions workflow `Release build (IPA / AppImage)`.
+- Release v0.12.0: [GitHub Actions run 52663995442](https://github.com/yomiplush/Linux-iPad-tablet-system/actions/runs/52663995442) built the IPA and AppImage; see [DESIGN.md](DESIGN.md) for release and deployment verification.
 - Tests: `python3 -B -m unittest -v` (113 tests).
 - Headless GUI check: `python3 ~/.local/share/foxpen/foxpen_gui.py --self-test`.
 - The design document was renamed to `DESIGN.md` in 0.12.0.

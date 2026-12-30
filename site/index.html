@@ -138,7 +138,7 @@
 
   <h2>What it does</h2>
   <p>FoxPen turns a Linux screen into JPEG frames and sends them to the iPad over USB. It returns pen coordinates and pressure to the PC as a virtual pen. Open Krita on the iPad, draw on the mirrored PC screen, and the strokes go into Krita on the PC. Screen capture uses maim on X11 and grim on Wayland niri / Hyprland / sway. No external server or network is used.</p>
-  <p>Version 0.12.0 fixes finger input so two-finger zoom, rotation, and pan and three-finger pan are reliable, with strict tap priority: the display does not move while a gesture can still be a two-finger undo or three-finger redo tap. The settings button is a UIKit control, so it no longer consumes finger touches. Pointer events, upright rotation, palm rejection while Apple Pencil is away, and adaptive frame rate from measured capture and USB acknowledgement remain available. The interface, PC tools, docs, tests, CI, installers, and this site are all in English in 0.12.0.</p>
+  <p>Version 0.12.0 fixes finger input so two-finger zoom, rotation, and pan, plus three-finger pan, are reliable, with strict tap priority: the display does not move while a gesture can still be a two-finger undo or three-finger redo tap. The settings button is a UIKit control, so it no longer consumes finger touches. Pen input, pressure, display rotation, palm rejection while Apple Pencil is away, and adaptive frame rate from measured capture and USB acknowledgement remain available. The interface, PC tools, docs, tests, CI, installers, and this site are all in English in 0.12.0.</p>
 
   <h2>Supported iPads and pens</h2>
   <ul>
@@ -200,7 +200,7 @@
 
   <h2>Download</h2>
   <p><a class="download" href="foxpen.zip?v=0.12.0.22" download>Download FoxPen 0.12.0 (build 22)</a></p>
-  <p class="note">Contains <code>FoxPen.swiftpm</code> (the Swift Playgrounds app) and <code>FoxPen.txt</code> (single-file version). On the PC, use the curl installer or AppImage below. <code>git clone</code> followed by <code>bash install.sh</code> also works and enables <code>foxpen-watch.service</code> to open the GUI when an iPad connects over USB.</p>
+  <p class="note">Contains <code>FoxPen.swiftpm</code> (the Swift Playgrounds app) and <code>FoxPen.txt</code> (single-file version). On the PC, use the curl installer or AppImage below. <code>git clone</code> followed by <code>bash install.sh</code> also works and enables <code>foxpen-watch.service</code> to open the GUI when an iPad connects over USB. The gesture fixes and English interface are in the iPad app, so update both the iPad app and the PC.</p>
   <p><a class="download" href="https://github.com/yomiplush/Linux-iPad-tablet-system/releases/download/v0.12.0/FoxPen-0.12.0-unsigned.ipa">Unsigned IPA (0.12.0)</a> <a href="https://github.com/yomiplush/Linux-iPad-tablet-system/releases/tag/v0.12.0">Release v0.12.0 and checksums</a></p>
   <p class="note">The IPA runs without Swift Playgrounds but is <b>unsigned</b>. Sign it with AltStore, SideStore, Sideloadly, or another sideloading tool using your Apple ID. It cannot be installed as-is.</p>
 

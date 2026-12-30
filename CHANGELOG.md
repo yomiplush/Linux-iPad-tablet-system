@@ -10,6 +10,7 @@
 - **Tap priority.** Two-finger tap sends undo (Ctrl+Z) and three-finger tap sends redo (Ctrl+Shift+Z). While a tap is still possible, the display is not changed at all. Two-finger zoom, rotation, and pan begin only after the fingers move more than 8 pt (per finger, midpoint, or inter-finger distance) or rotate more than 4°. Three-finger pan uses the same 8 pt movement boundary. Crossing either boundary turns the gesture into a transform, and no tap action is sent.
 - **Rotation dead band.** Rotation starts after 4° and uses the same value to prevent finger jitter from shaking the display. Rotation requires the two fingers to be more than 12 pt apart.
 - **Tests and builds.** The Linux suite has 113 tests. The iPad app is 0.12.0 build 22 with MinimumOSVersion 16.0; it is unsigned and iPad-only. Gesture behavior was validated on an iPad by the maintainer; iPadOS 16-specific device testing remains incomplete.
+- **Release and deployment.** GitHub Actions built the IPA on macOS 15 Intel (Xcode 16.4) and the AppImage on Linux, then published them with SHA-256 files in Release v0.12.0. Verified the IPA metadata, AppImage contents, isolated-home AppImage and `FOXPEN_REF=v0.12.0` curl installs, ThinkPad deployment, and website file hashes. Existing release notes for 0.7.0 through 0.11.0 were translated to English.
 - **Compatibility.** The FOX1 / FOX2 / AUTH / P / K protocol is unchanged from 0.11.0. The touch and gesture changes are in the iPad app.
 
 ## 0.11.0 — 2026-12-30
