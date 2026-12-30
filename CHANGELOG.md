@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.2 — 2026-12-30
+
+**PC gestures keep working after Apple Pencil strokes, and ▼ accepts Apple Pencil and fingers already on the canvas.**
+
+- **Krita pointer focus.** Krita 6.0.5 suppresses canvas actions while the PC mouse pointer is outside the canvas, and a touch down can make niri remove pointer focus. After an Apple Pencil stroke, ▼ gestures could therefore stop working until Krita restarted. The PC now creates `FoxPen USB Mouse` and moves it by one pixel and back when a forwarded touch sequence begins, so the compositor sends a new pointer-enter event to Krita; no click is sent. Krita's development branch contains the underlying touch-focus fix. The failure and fix were reproduced and verified against Krita 6.0.5, and the fix was confirmed on the reference iPad/Krita setup.
+- **Hold ▼ input.** The iPad app accepts Apple Pencil and pointer presses on the ▼ button, keeps fingers already on the canvas when PC gesture mode begins, and shows an outer ring and glow while held. This was tested first as the 0.13.1 build 24.
+- **Pen lift ordering.** The virtual pen releases the tip while still in proximity, then removes the tool from proximity in a separate frame, matching a normal pen lift.
+- **Compatibility.** FOX1, FOX2, AUTH, P, K, and T are unchanged. PC gesture mode still interoperates with 0.13.0 and later; update both the PC and iPad to 0.13.2 for the fixes in this release.
+- **Tests and builds.** The Linux suite grows to 138 tests, adding virtual mouse creation, pointer-nudge frame order, scheduled nudge execution, once-per-gesture touch-start detection, and backend wiring. The iPad app is 0.13.2 build 25 for iPadOS 16 or later and is unsigned; the PC is 0.13.2.
+
 ## 0.13.0 — 2026-12-30
 
 **Hold ▼ beside the settings gear to send two-finger zoom and rotation plus three-finger pan to the PC as touch gestures.**

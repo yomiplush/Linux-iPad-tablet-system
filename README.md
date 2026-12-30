@@ -1,23 +1,21 @@
-# FoxPen USB 0.13.0
+# FoxPen USB 0.13.2
 
 Turn an iPad into a USB pen display for a Linux PC. FoxPen mirrors one PC output to the iPad and sends Apple Pencil position, pressure, and finger gestures back to the PC as a virtual pen and virtual keyboard. With PC gesture mode, it can also send two-finger zoom and rotation and three-finger pan as touch gestures.
 
-- [Release v0.13.0](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/tag/v0.13.0)
+- [Release v0.13.2](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/tag/v0.13.2)
 - [Design document](DESIGN.md)
 - [Changelog](CHANGELOG.md)
 - [Usage page](https://foxpen.yomiplush.dev/) (Tailscale and Authelia only)
 
-FoxPen 0.13.0 adds optional PC gesture passthrough. Under the default settings, gestures transform only the iPad display. Holding the new ▼ button next to the settings gear sends finger gestures to a virtual touchscreen on the PC so Krita and other touch-aware applications handle them.
+FoxPen 0.13.2 includes optional PC gesture passthrough. Under the default settings, gestures transform only the iPad display. Holding the ▼ button next to the settings gear sends finger gestures to a virtual touchscreen on the PC so Krita and other touch-aware applications handle them.
 
-## What's new in 0.13.0
+## What's new in 0.13.2
 
-- **Hold ▼ for PC gestures.** A new round ▼ button appears beside the settings gear when the connected PC supports touch passthrough. While it is held, two-finger pinch and rotation plus three-finger pan are sent to the PC as touch gestures. Release ▼ to return to iPad-local gestures. The button follows the gear when dragged and hides when the PC does not advertise support.
-- **Safe handoff.** While ▼ is held, the iPad view is not transformed, tap shortcuts and one-finger drawing are not used, and fewer than two visible finger contacts are withheld so a single finger cannot paint on the PC. Apple Pencil still draws. A three-finger pan uses three canvas fingers plus the finger holding ▼, four fingers in total.
-- **PC virtual touchscreen.** FoxPen 0.13.0 creates `FoxPen USB Touchscreen`, a direct-input multitouch device with up to five contacts. The capability is advertised in bit 0 of the top byte of each video frame header. The PC lifts all touch contacts when forwarding stops, when the connection closes, or when Apple Pencil takes over.
-- **Protocol compatibility.** FOX1, FOX2, AUTH, P, and K are unchanged. The new T snapshot line carries touch contacts only while ▼ is held. Older iPad apps ignore the new frame-header bit and never send T; an older PC leaves the bit clear, so the iPad hides ▼ and keeps local gestures.
-- **Krita setup.** Krita 6.0.5's default input profile assigns three-finger drag to Pan Canvas and two-finger gestures to zoom and rotate. If touches draw lines instead of navigating, disable **Enable Touch Painting** in Krita's General settings.
-- **Verification.** The Linux test suite has 129 tests. PC-side creation and classification of the virtual touchscreen were verified on the ThinkPad, and the final 0.13.0 IPA was built and metadata-checked in CI. The final iPad app is 0.13.0 build 23 for iPadOS 16 or later.
-- **Update both sides for PC gestures.** PC gesture mode requires PC FoxPen 0.13.0 or later. The local iPad display gestures still work with older PCs; the 0.13.0 iPad app hides ▼ when the PC does not advertise support.
+- **Reliable PC gestures after Apple Pencil.** Krita 6.0.5 can stop reacting to touch gestures after a pen stroke because the compositor removes pointer focus when touch input begins. The PC now creates `FoxPen USB Mouse` and moves it by one pixel and back at the start of each forwarded touch sequence, restoring Krita's canvas pointer focus without a click. Krita no longer needs to be restarted after drawing. Newer Krita versions include the underlying touch-focus fix.
+- **Hold ▼ with Apple Pencil or fingers already on the canvas.** The ▼ button accepts Apple Pencil and pointer presses, keeps fingers already on the canvas when PC gesture mode begins, and shows an outer ring and glow while held. The iPad app is 0.13.2 build 25.
+- **Pen lift ordering.** The virtual pen releases the tip while still in proximity, then removes the tool from proximity in a separate frame, matching a normal pen lift.
+- **PC gesture mode remains compatible.** FOX1, FOX2, AUTH, P, K, and T are unchanged. PC gesture mode still interoperates with 0.13.0 and later; update both the PC and iPad to 0.13.2 for the fixes in this release. The local iPad display gestures continue to work when ▼ is not held.
+- **Tests and verification.** The Linux test suite has 138 tests, adding virtual mouse creation, pointer-nudge frame order, scheduled nudge execution, once-per-gesture touch-start detection, and backend wiring. The pointer-focus failure and fix were reproduced and verified against Krita 6.0.5 on the reference ThinkPad, and confirmed on the reference iPad/Krita setup. The final iPad app is 0.13.2 build 25 for iPadOS 16 or later.
 
 ## Supported iPads and pens
 
@@ -39,7 +37,7 @@ curl -fsSL https://raw.githubusercontent.com/yomiplush/Linux-iPad-tablet-system/
 Pin the release version:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/yomiplush/Linux-iPad-tablet-system/main/bootstrap.sh | FOXPEN_REF=v0.13.0 bash
+curl -fsSL https://raw.githubusercontent.com/yomiplush/Linux-iPad-tablet-system/main/bootstrap.sh | FOXPEN_REF=v0.13.2 bash
 ```
 
 Install dependencies without asking:
@@ -71,15 +69,15 @@ Uninstall with `bash install.sh --uninstall`. Configuration under `~/.config/fox
 ### 2. Install on the iPad
 
 1. Install Apple's Swift Playgrounds. In the Files app, unzip the project, then open `FoxPen.swiftpm` in Swift Playgrounds. Rotate the iPad to landscape.
-2. Press the **Play button (▶)** to run full screen. **Do not use the App Preview on the right.** On iPadOS 27 the App Preview can stay black or stop at "Preview paused"; the Play button and full-screen mode work. If the screen shows `FoxPen 0.13.0` and `Waiting for USB`, the listener is running.
+2. Press the **Play button (▶)** to run full screen. **Do not use the App Preview on the right.** On iPadOS 27 the App Preview can stay black or stop at "Preview paused"; the Play button and full-screen mode work. If the screen shows `FoxPen 0.13.2` and `Waiting for USB`, the listener is running.
 3. If Swift Playgrounds cannot open the ZIP, or reports a build failure, use the unsigned IPA below instead.
 4. On the PC, the GUI opens when the iPad is connected. Press **Start**, then tap **Connect** once on the iPad. Never connect an iPad you do not trust; there is no encryption or mutual authentication.
 
 Downloads:
 
-- [Unsigned IPA](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/download/v0.13.0/FoxPen-0.13.0-unsigned.ipa)
+- [Unsigned IPA](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/download/v0.13.2/FoxPen-0.13.2-unsigned.ipa)
 - [Swift Playgrounds project ZIP](https://foxpen.yomiplush.dev/foxpen.zip)
-- [Linux AppImage](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/download/v0.13.0/FoxPen-USB-0.13.0-x86_64.AppImage)
+- [Linux AppImage](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/download/v0.13.2/FoxPen-USB-0.13.2-x86_64.AppImage)
 - Checksums (`.sha256`) are attached to the same release.
 
 The IPA is unsigned. Sign it with AltStore, SideStore, Sideloadly, or another sideloading tool using your Apple ID. Free Apple ID signatures expire after a period.
@@ -133,15 +131,15 @@ Package names were checked against the distributions' package lists. Ubuntu 24.0
 The AppImage is an installer that bundles FoxPen's install scripts. It is not an application running from FUSE. When started, it checks dependencies and installs into `~/.local/share/foxpen`, registering the desktop entry and user service.
 
 ```bash
-chmod +x FoxPen-USB-0.13.0-x86_64.AppImage
-./FoxPen-USB-0.13.0-x86_64.AppImage
+chmod +x FoxPen-USB-0.13.2-x86_64.AppImage
+./FoxPen-USB-0.13.2-x86_64.AppImage
 ```
 
-- `FOXPEN_INSTALL_DEPS=1 ./FoxPen-USB-0.13.0-x86_64.AppImage` installs missing packages without asking.
-- `./FoxPen-USB-0.13.0-x86_64.AppImage --check` checks dependencies only.
+- `FOXPEN_INSTALL_DEPS=1 ./FoxPen-USB-0.13.2-x86_64.AppImage` installs missing packages without asking.
+- `./FoxPen-USB-0.13.2-x86_64.AppImage --check` checks dependencies only.
 - `--print-deps` prints the install command for the detected distribution.
-- `FOXPEN_APPIMAGE_LAUNCH=1 ./FoxPen-USB-0.13.0-x86_64.AppImage` starts the GUI after installation.
-- Without FUSE: `APPIMAGE_EXTRACT_AND_RUN=1 ./FoxPen-USB-0.13.0-x86_64.AppImage`.
+- `FOXPEN_APPIMAGE_LAUNCH=1 ./FoxPen-USB-0.13.2-x86_64.AppImage` starts the GUI after installation.
+- Without FUSE: `APPIMAGE_EXTRACT_AND_RUN=1 ./FoxPen-USB-0.13.2-x86_64.AppImage`.
 - Only x86_64 AppImages are built.
 
 The AppImage is built from `scripts/build-appimage.sh` on the GitHub Actions Linux runner. To build it yourself, provide `appimagetool` and run:
@@ -214,15 +212,17 @@ With default settings, Apple Pencil draws and fingers control the display and se
 
 ## PC gesture mode (hold ▼)
 
-PC gesture mode forwards multi-finger contacts to the PC instead of applying them to the iPad display. It requires FoxPen 0.13.0 or later on both the PC and the iPad. If the PC is older or its virtual touchscreen cannot be created, the iPad hides ▼ and local gestures continue to work.
+PC gesture mode forwards multi-finger contacts to the PC instead of applying them to the iPad display. It requires FoxPen 0.13.0 or later on both the PC and the iPad; update both sides to 0.13.2 for the Apple Pencil pointer-focus and hold-input fixes. If the PC is older or its virtual touchscreen cannot be created, the iPad hides ▼ and local gestures continue to work.
+
+When a forwarded touch sequence starts, the PC nudges a virtual mouse named `FoxPen USB Mouse` by one pixel and back. Krita 6.0.5 otherwise ignores canvas gestures when touch begins and its pointer focus is lost; the nudge makes the compositor send a pointer-enter event without clicking. The mouse is a workaround for that Krita behavior and is harmless with newer Krita versions that include the touch-focus fix.
 
 PC gesture mode is intended for one non-rotated display. Mapping the virtual touchscreen to the output selected by `--output` when multiple displays are present is not implemented.
 
 1. Keep the target application (for example Krita) in front with its canvas under the fingers. Krita 6.0.5's default input profile uses three-finger drag for Pan Canvas and two-finger gestures for zoom and rotate.
-2. Hold ▼ next to the settings gear with one finger.
+2. Hold ▼ next to the settings gear with one finger or Apple Pencil. The hold contact is not a canvas touch.
 3. With other fingers on the canvas:
    - two fingers: zoom and rotate the PC canvas through the application's touch gestures;
-   - three fingers: pan the PC canvas (four fingers in total, including the finger holding ▼).
+   - three fingers: pan the PC canvas (three canvas fingers in addition to the hold contact).
 4. Release ▼ to return to iPad-local gestures. If the mode changes while canvas fingers are still down, lift and replace those fingers.
 
 While ▼ is held:
@@ -230,7 +230,7 @@ While ▼ is held:
 - The iPad view is not zoomed, rotated, or panned.
 - Two- and three-finger tap shortcuts and one-finger drawing are suppressed.
 - Fewer than two visible finger contacts are not sent to the PC, so one finger cannot paint there.
-- Apple Pencil still draws and still sends P events.
+- When a finger holds ▼, Apple Pencil still draws and still sends P events; finger contacts are not forwarded while the pen is touching the screen. Holding ▼ with Apple Pencil itself does not draw on the canvas.
 - The PC lifts all virtual touch contacts when forwarding stops or the connection closes.
 
 If Krita does not react, confirm that **Settings → Configure Krita → Canvas Input Settings** uses a touch-aware profile. The Krita Default profile has **Pan Canvas** on **Three Finger Drag**. If touch draws lines instead of navigating, set **Settings → Configure Krita → General → Tools → Enable Touch Painting** to **Disabled**. Applications without touch-gesture handling cannot be controlled this way.
@@ -315,6 +315,7 @@ Exit 0 is a normal stop, including Ctrl+C. Exit 1 is an argument or environment 
 - **Two-/three-finger taps do nothing.** Check that the iPad app and PC are 0.8.0 or later, that the video connection is established, and that the target application (for example Krita) is in front. Check that tap gestures are enabled in the iPad settings. Lift Apple Pencil; finger gestures are stopped while Apple Pencil is touching the screen. An older PC can disconnect on `K undo` / `K redo` lines.
 - **The ▼ button is missing.** Check that both sides are FoxPen 0.13.0 or later and that video is connected. The button appears after the PC advertises support in a video frame. If the PC cannot create its virtual touchscreen, the backend logs `Cannot create the virtual touchscreen. PC gesture mode is disabled` and continues without support; check python-evdev and `/dev/uinput`.
 - **The ▼ button does not move Krita.** Keep the target application in front and put the fingers on its canvas, not on a dialog or docker. Check that **Pan Canvas** uses **Three Finger Drag** and that the zoom gesture is two-finger in **Canvas Input Settings**. If touch paints instead of navigating, disable **Enable Touch Painting**. Release and replace fingers if ▼ was pressed or released while they were down.
+- **▼ works until you draw with Apple Pencil in Krita.** Update the PC to FoxPen 0.13.2. It creates `FoxPen USB Mouse` and nudges it at each forwarded touch start so Krita gets a new pointer-enter event; a Krita restart is not required. If the PC log reports `Cannot create the virtual mouse`, check python-evdev and `/dev/uinput`.
 - **Local finger gestures stop while ▼ is held.** This is by design. Release ▼ to return to local zoom, rotation, pan, taps, and one-finger drawing.
 - **Two-finger rotation does not work.** Check that the connection is established, that `Two-finger zoom, rotation, and pan` is on, and that the two fingers are more than 12 pt apart. Lift Apple Pencil. Rotation affects only the iPad display; the PC screen is unchanged.
 - **A two-finger tap rotates or zooms the display.** Keep finger movement below 8 pt and rotation below 4°. Those are the tap boundaries; crossing them is treated as a display gesture by design. The display is not changed while a tap is still possible.
@@ -336,12 +337,12 @@ Exit 0 is a normal stop, including Ctrl+C. Exit 1 is an argument or environment 
 - `foxpen-watch.service` opens the GUI on USB connection but does not connect. If launched from the watcher, missing Wayland / X11 session variables are filled from desktop processes. Xwayland's internal socket is not used.
 - `--fps` is an upper bound (default 60) derived from measured capture and ACK time. When work is slower than the target, frames are sent without waiting and the rate varies.
 - Pen input uses `P x y pressure contact`, one line per event, and writes to uinput with python-evdev. By default, display zoom, rotation, and pan affect only the iPad view; finger contacts are not sent as pen input. Two-/three-finger taps send `K undo` / `K redo`; the PC turns them into Ctrl+Z / Ctrl+Shift+Z with a virtual keyboard.
-- PC gesture mode uses a virtual touchscreen (`FoxPen USB Touchscreen`) on the PC. While ▼ is held, the iPad sends at most five normalized touch contacts and the PC lifts them when forwarding stops. Single-finger contacts and tap shortcuts are suppressed in this mode. The PC clears the touch capability when it cannot create the device. The video header's top byte carries the capability flag. PC gesture mode requires PC 0.13.0 or later and an application that interprets touch gestures.
+- PC gesture mode uses a virtual touchscreen (`FoxPen USB Touchscreen`) on the PC. While ▼ is held, the iPad sends at most five normalized touch contacts and the PC lifts them when forwarding stops. Single-finger contacts and tap shortcuts are suppressed in this mode. The PC clears the touch capability when it cannot create the device. The video header's top byte carries the capability flag. PC gesture mode requires PC 0.13.0 or later (update both sides to 0.13.2 for the Krita pointer-focus fix) and an application that interprets touch gestures. At the start of each forwarded touch sequence, a virtual mouse (`FoxPen USB Mouse`) is moved one pixel and back to restore canvas pointer focus for Krita; it never clicks.
 - In one-finger drawing mode, a non-Apple-Pencil contact is held for about 80 ms. Movement during that time is recorded; if a second finger arrives, the pending drawing is discarded and the input becomes a two-finger gesture. If the second finger arrives after drawing begins, a short line can remain. Apple Pencil always sends immediately.
 - Palm rejection is supplemental. It does not replace iPadOS's palm rejection.
 - **Not supported:** Wi-Fi / LAN, extended display (a second output), PC-side output rotation, iPhone, iPadOS 15 or earlier, GNOME / KDE Plasma Wayland, AppImage on architectures other than x86_64, PC gesture control of applications that do not interpret touch gestures, and multi-output PC gesture mapping. Wi-Fi was prototyped in 0.5 and removed in 0.6 because its protocol was plaintext; it will not return until encryption and pairing are implemented.
 - The reference PC is a ThinkPad X13 Gen 1 (Ryzen 5 PRO 4650U, Radeon Vega, 1920×1080, niri output scale 1.25, logical 1536×864). Remove external monitors, save work, and close notifications and personal information before testing.
-- The 129-test Linux suite covers backend, UI, watcher, packaging, and regression checks, including the PC touch snapshot and virtual touchscreen paths. iPadOS 16-specific device validation and full-model coverage are still incomplete. See [DESIGN.md](DESIGN.md) for the current device-check status.
+- The 138-test Linux suite covers backend, UI, watcher, packaging, and regression checks, including the PC touch snapshot, virtual touchscreen, virtual mouse, and pointer-focus paths. iPadOS 16-specific device validation and full-model coverage are still incomplete. See [DESIGN.md](DESIGN.md) for the current device-check status.
 
 ## Development and verification
 
@@ -349,6 +350,6 @@ Exit 0 is a normal stop, including Ctrl+C. Exit 1 is an argument or environment 
 - Linux backend, GUI, watcher, tests, and distribution scripts are in the repository root.
 - Design and verification plan: [DESIGN.md](DESIGN.md).
 - Build CI: GitHub Actions workflow `Release build (IPA / AppImage)`.
-- Release v0.13.0: [GitHub Actions run 52696357685](https://github.com/yomiplush/Linux-iPad-tablet-system/actions/runs/52696357685) built the IPA and AppImage; [test run 52696273822](https://github.com/yomiplush/Linux-iPad-tablet-system/actions/runs/52696273822) passed all 129 tests. The [GitHub Release](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/tag/v0.13.0) has the assets and SHA-256 files; the ThinkPad and website were updated. See [DESIGN.md](DESIGN.md) for verification details.
-- Tests: `python3 -B -m unittest -v` (129 tests).
+- Release v0.13.2: see the [GitHub Release](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/tag/v0.13.2) and [DESIGN.md](DESIGN.md) for build and verification details.
+- Tests: `python3 -B -m unittest -v` (138 tests).
 - Headless GUI check: `python3 ~/.local/share/foxpen/foxpen_gui.py --self-test`.
