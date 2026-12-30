@@ -5,9 +5,9 @@ import Darwin
 import Foundation
 import QuartzCore
 
-let foxPenVersion = "0.13.1"
+let foxPenVersion = "0.13.2"
 
-// FoxPen 0.13.1 — USB mirror only.
+// FoxPen 0.13.2 — USB mirror only.
 // Supports every iPad with iPadOS 16 or later.
 // Wi-Fi and extended display (a second output) were prototyped in 0.5 and removed in 0.6.
 // The screen is rendered in SwiftUI; only pen input is captured by a transparent UIView.
