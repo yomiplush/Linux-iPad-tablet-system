@@ -184,7 +184,8 @@ class IpadCompatibilityTests(unittest.TestCase):
         self.assertIn('accessibilityLabel = "PC gestures"', source)
         self.assertIn('pcGestureButton.isHidden = !available', source)
         self.assertIn('supportsPCTouch = false', source)
-        self.assertIn('let supported = ((header >> 24) & 0x01) != 0', source)
+        self.assertIn('let flags = (header >> 24) & 0xFF', source)
+        self.assertIn('let supported = (flags & 0x01) != 0', source)
         self.assertIn('self.expected = header & 0xFFFFFF', source)
         self.assertIn('private static let maxPCTouches = 5', source)
         self.assertIn('guard candidates.count >= 2 else', source)
@@ -241,6 +242,72 @@ class IpadCompatibilityTests(unittest.TestCase):
         self.assertIn('use two other fingers on the canvas to zoom and rotate', source)
         self.assertIn('use three other fingers to pan', source)
         self.assertIn('Keep the target PC application in front', source)
+
+    def test_krita_bar_is_capability_gated_and_sends_protocol(self):
+        """The Krita bar is gated by header bit1 and sends only fixed A actions."""
+        source = (ROOT / 'FoxPen.swiftpm/FoxPen.swift').read_text(encoding='utf-8')
+        self.assertIn('enum KritaAction: String, CaseIterable {', source)
+        for name in ('eraser', 'brush', 'palette', 'smudge', 'liquify'):
+            self.assertIn(f'    case {name}\n', source)
+        self.assertIn('final class KritaBarView: UIView {', source)
+        self.assertIn('final class KritaActionButton: UIView {', source)
+        self.assertIn('for action in KritaAction.allCases {', source)
+        self.assertIn('let kritaSupported = (flags & 0x02) != 0', source)
+        self.assertIn('self.supportsKritaActions = kritaSupported', source)
+        self.assertIn('@Published private(set) var supportsKritaActions = false', source)
+        self.assertIn('supportsKritaActions = false', source)
+        self.assertIn('func sendKritaAction(_ action: KritaAction) {', source)
+        self.assertIn('guard image != nil, supportsKritaActions else { return }', source)
+        self.assertIn('send("A \\(action.rawValue)\\n")', source)
+        self.assertIn('let kritaActionsAvailable: Bool', source)
+        self.assertIn('kritaActionsAvailable: link.supportsKritaActions', source)
+        self.assertIn('kritaBar.isHidden = true', source)
+        self.assertIn('kritaBar.isHidden = !available', source)
+        self.assertEqual(source.count('kritaBar.isHidden ='), 2,
+                         'The Krita bar visibility follows only the PC capability')
+        self.assertIn('kritaBar.onAction = { [weak self] action in', source)
+        self.assertIn('self?.link?.sendKritaAction(action)', source)
+
+    def test_krita_bar_moves_and_saves_position(self):
+        """The Krita bar must drag as a bar, persist its center, and be resettable."""
+        source = (ROOT / 'FoxPen.swiftpm/FoxPen.swift').read_text(encoding='utf-8')
+        self.assertIn('var kritaBarX: Double = 0.5', source)
+        self.assertIn('var kritaBarY: Double = 0.86', source)
+        self.assertIn('fix(&next.kritaBarX, 0...1, fallback: 0.5, label: "Krita bar position")', source)
+        self.assertIn('fix(&next.kritaBarY, 0...1, fallback: 0.86, label: "Krita bar position")', source)
+        self.assertIn('static let kritaBarX = "foxpen.kritaBarX"', source)
+        self.assertIn('static let kritaBarY = "foxpen.kritaBarY"', source)
+        self.assertIn('loaded.kritaBarX = Self.doubleValue(defaults, Key.kritaBarX, loaded.kritaBarX)', source)
+        self.assertIn('defaults.set(config.kritaBarX, forKey: Key.kritaBarX)', source)
+        self.assertIn('func resetKritaBarPosition() {', source)
+        self.assertIn('Button("Reset Krita bar position") {', source)
+        self.assertIn('private func positionKritaBar() {', source)
+        self.assertIn('private func moveKritaBar(to center: CGPoint) {', source)
+        self.assertIn('var onDragBegan: (() -> Void)?', source)
+        self.assertIn('var onDragMoved: ((CGPoint) -> Void)?', source)
+        self.assertIn('var onDragEnded: (() -> Void)?', source)
+        self.assertIn('if !dragged, dx * dx + dy * dy > 64 {', source)
+        self.assertIn('kritaBar.onDrop = { [weak self] center in', source)
+        self.assertIn('self?.moveKritaBar(to: center)', source)
+        self.assertIn('onDragEnded?()', source)
+
+    def test_krita_help_names_action_setup(self):
+        """Help must name the Krita actions, shortcuts, and Python plugin requirement."""
+        source = (ROOT / 'FoxPen.swiftpm/FoxPen.swift').read_text(encoding='utf-8')
+        self.assertIn('Keep Krita in front with the canvas focused', source)
+        self.assertIn('Eraser selects the eraser preset in Ten Brushes slot 7.', source)
+        self.assertIn('Brush selects the brush preset in slot 8.', source)
+        self.assertIn('Smudge selects the Smudge preset in slot 9.', source)
+        self.assertIn('Transform Tool (Liquify Transform) via Ctrl+Alt+Shift+L', source)
+        self.assertIn("Ten Brushes enabled and Krita's Python plugin support (Qt Python bindings)", source)
+        self.assertIn('Assign an eraser, brush, and Smudge preset to Ten Brushes slots 7, 8, and 9', source)
+        self.assertIn('Activate previous brush preset when pressing the shortcut for the second time', source)
+        self.assertIn("buttons assume Krita's default B and X shortcuts", source)
+        self.assertIn('Ctrl+Alt+7, Ctrl+Alt+8, and Ctrl+Alt+9 shortcuts', source)
+        self.assertIn(
+            'Selects the eraser preset assigned to Ten Brushes slot 7.', source)
+        self.assertIn(
+            'Selects the brush preset assigned to Ten Brushes slot 8.', source)
 
 
 if __name__ == '__main__':

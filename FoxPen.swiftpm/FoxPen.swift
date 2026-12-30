@@ -5,9 +5,9 @@ import Darwin
 import Foundation
 import QuartzCore
 
-let foxPenVersion = "0.13.2"
+let foxPenVersion = "0.14.0"
 
-// FoxPen 0.13.2 — USB mirror only.
+// FoxPen 0.14.0 — USB mirror only.
 // Supports every iPad with iPadOS 16 or later.
 // Wi-Fi and extended display (a second output) were prototyped in 0.5 and removed in 0.6.
 // The screen is rendered in SwiftUI; only pen input is captured by a transparent UIView.
@@ -63,6 +63,8 @@ struct PressureCurve: Equatable {
 struct FoxPenConfig: Equatable {
     var buttonX: Double = 0.085
     var buttonY: Double = 0.86
+    var kritaBarX: Double = 0.5
+    var kritaBarY: Double = 0.86
     var buttonOpacity: Double = 0.85
     var imageSmoothing: Bool = true
     var twoFingerTransform: Bool = true
@@ -108,6 +110,8 @@ struct FoxPenConfig: Equatable {
 
         fix(&next.buttonX, 0.07...0.93, fallback: 0.085, label: "Button position")
         fix(&next.buttonY, 0.07...0.93, fallback: 0.86, label: "Button position")
+        fix(&next.kritaBarX, 0...1, fallback: 0.5, label: "Krita bar position")
+        fix(&next.kritaBarY, 0...1, fallback: 0.86, label: "Krita bar position")
         fix(&next.buttonOpacity, 0.25...1.0, fallback: 0.85, label: "Button opacity")
         fix(&next.palmRadius, 18...60, fallback: 30, label: "Palm detection size")
         fix(&next.pressureLow, 0...0.7, fallback: 0, label: "Minimum pressure")
@@ -133,6 +137,8 @@ final class FoxPenSettings: ObservableObject {
     private enum Key {
         static let buttonX = "foxpen.buttonX"
         static let buttonY = "foxpen.buttonY"
+        static let kritaBarX = "foxpen.kritaBarX"
+        static let kritaBarY = "foxpen.kritaBarY"
         static let buttonOpacity = "foxpen.buttonOpacity"
         static let imageSmoothing = "foxpen.imageSmoothing"
         static let twoFingerTransform = "foxpen.pinchZoom"
@@ -157,6 +163,8 @@ final class FoxPenSettings: ObservableObject {
         var loaded = FoxPenConfig()
         loaded.buttonX = Self.doubleValue(defaults, Key.buttonX, loaded.buttonX)
         loaded.buttonY = Self.doubleValue(defaults, Key.buttonY, loaded.buttonY)
+        loaded.kritaBarX = Self.doubleValue(defaults, Key.kritaBarX, loaded.kritaBarX)
+        loaded.kritaBarY = Self.doubleValue(defaults, Key.kritaBarY, loaded.kritaBarY)
         loaded.buttonOpacity = Self.doubleValue(defaults, Key.buttonOpacity,
                                                 loaded.buttonOpacity)
         loaded.imageSmoothing = Self.boolValue(defaults, Key.imageSmoothing,
@@ -203,6 +211,8 @@ final class FoxPenSettings: ObservableObject {
     private static func save(_ config: FoxPenConfig, to defaults: UserDefaults) {
         defaults.set(config.buttonX, forKey: Key.buttonX)
         defaults.set(config.buttonY, forKey: Key.buttonY)
+        defaults.set(config.kritaBarX, forKey: Key.kritaBarX)
+        defaults.set(config.kritaBarY, forKey: Key.kritaBarY)
         defaults.set(config.buttonOpacity, forKey: Key.buttonOpacity)
         defaults.set(config.imageSmoothing, forKey: Key.imageSmoothing)
         defaults.set(config.twoFingerTransform, forKey: Key.twoFingerTransform)
@@ -290,6 +300,13 @@ final class FoxPenSettings: ObservableObject {
         var next = config
         next.buttonX = 0.085
         next.buttonY = 0.86
+        config = next
+    }
+
+    func resetKritaBarPosition() {
+        var next = config
+        next.kritaBarX = 0.5
+        next.kritaBarY = 0.86
         config = next
     }
 }
@@ -601,6 +618,7 @@ struct ContentView: View {
                 PenLayer(link: link, settings: settings,
                          interactionSerial: link.interactionSerial,
                          pcGestureAvailable: link.supportsPCTouch,
+                         kritaActionsAvailable: link.supportsKritaActions,
                          onOpenSettings: { showSettings = true })
                     .frame(width: geo.size.width, height: geo.size.height)
                 if link.awaitingAuth {
@@ -964,6 +982,18 @@ struct FoxPenSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
+                Section("Krita buttons") {
+                    Text("When the connected PC advertises Krita buttons, five round buttons appear: Eraser, Brush, Brush Palette, Smudge, and Liquify. Tap one to act on Krita; drag any of them to move the whole bar. Keep Krita in front with the canvas focused.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Text("Eraser selects the eraser preset in Ten Brushes slot 7. Brush selects the brush preset in slot 8. Brush Palette opens Krita's Pop-up Palette at the last pen position. Smudge selects the Smudge preset in slot 9. Liquify uses Transform Tool (Liquify Transform) via Ctrl+Alt+Shift+L; assign that shortcut once.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Text("The eraser, brush, and Smudge buttons need Ten Brushes enabled and Krita's Python plugin support (Qt Python bindings). Assign an eraser, brush, and Smudge preset to Ten Brushes slots 7, 8, and 9, and turn off \"Activate previous brush preset when pressing the shortcut for the second time\". The buttons assume Krita's default B and X shortcuts and the Ten Brushes Ctrl+Alt+7, Ctrl+Alt+8, and Ctrl+Alt+9 shortcuts. The palette also needs the PC pointer over the Krita canvas.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("Pressure") {
                     Button {
                         showPressureTest = true
@@ -1078,7 +1108,7 @@ struct FoxPenSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Section("Floating button") {
+                Section("Floating buttons") {
                     HStack {
                         Text("Opacity")
                         Spacer()
@@ -1090,7 +1120,10 @@ struct FoxPenSettingsView: View {
                     Button("Reset position to lower left") {
                         settings.resetButtonPosition()
                     }
-                    Text("Drag the gear to move both floating buttons. The ▼ button appears when the PC supports touch gestures.")
+                    Button("Reset Krita bar position") {
+                        settings.resetKritaBarPosition()
+                    }
+                    Text("Drag the gear to move the gear and ▼. Drag any Krita button to move the Krita bar. The ▼ button appears when the PC supports touch gestures; the Krita bar appears when the PC supports Krita buttons. PC FoxPen 0.14.0 or later is required for Krita buttons.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -1163,6 +1196,7 @@ struct PenLayer: UIViewRepresentable {
     let settings: FoxPenSettings
     let interactionSerial: Int
     let pcGestureAvailable: Bool
+    let kritaActionsAvailable: Bool
     let onOpenSettings: () -> Void
 
     func makeUIView(context: Context) -> PenView {
@@ -1175,6 +1209,7 @@ struct PenLayer: UIViewRepresentable {
         view.isMultipleTouchEnabled = true
         view.prepareForDisplay()
         view.setPCGestureAvailable(pcGestureAvailable)
+        view.setKritaActionsAvailable(kritaActionsAvailable)
         return view
     }
 
@@ -1183,6 +1218,7 @@ struct PenLayer: UIViewRepresentable {
         view.settings = settings
         view.onOpenSettings = onOpenSettings
         view.setPCGestureAvailable(pcGestureAvailable)
+        view.setKritaActionsAvailable(kritaActionsAvailable)
         if view.interactionSerial != interactionSerial {
             view.interactionSerial = interactionSerial
             view.resetInteractionState()
@@ -1412,6 +1448,322 @@ final class PCGestureButton: UIView {
     }
 }
 
+/// Actions exposed by the keyboard-aware Krita toolbar on the PC.
+enum KritaAction: String, CaseIterable {
+    case eraser
+    case brush
+    case palette
+    case smudge
+    case liquify
+
+    var symbolName: String {
+        switch self {
+        case .eraser: return "eraser.fill"
+        case .brush: return "paintbrush.fill"
+        case .palette: return "paintpalette.fill"
+        case .smudge: return "wind"
+        case .liquify: return "drop.fill"
+        }
+    }
+
+    var fallbackSymbolName: String {
+        switch self {
+        case .eraser: return "clear.fill"
+        case .brush: return "paintbrush.pointed.fill"
+        case .palette: return "circle.grid.3x3.fill"
+        case .smudge: return "hand.draw.fill"
+        case .liquify: return "drop.triangle.fill"
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .eraser: return "ER"
+        case .brush: return "BR"
+        case .palette: return "BP"
+        case .smudge: return "SM"
+        case .liquify: return "LQ"
+        }
+    }
+
+    var accessibilityLabel: String {
+        switch self {
+        case .eraser: return "Krita Eraser"
+        case .brush: return "Krita Brush"
+        case .palette: return "Krita Brush Palette"
+        case .smudge: return "Krita Smudge"
+        case .liquify: return "Krita Liquify"
+        }
+    }
+
+    var accessibilityHint: String {
+        switch self {
+        case .eraser: return "Selects the eraser preset assigned to Ten Brushes slot 7."
+        case .brush: return "Selects the brush preset assigned to Ten Brushes slot 8."
+        case .palette: return "Opens Krita's brush pop-up palette."
+        case .smudge: return "Selects the Smudge preset assigned to Ten Brushes slot 9."
+        case .liquify: return "Activates Krita's Liquify Transform tool."
+        }
+    }
+}
+
+/// Round Krita action button. Tap to run the action, or drag to move its bar.
+final class KritaActionButton: UIView {
+    let action: KritaAction
+    var onTap: ((KritaAction) -> Void)?
+    var onDragBegan: (() -> Void)?
+    var onDragMoved: ((CGPoint) -> Void)?
+    var onDragEnded: (() -> Void)?
+
+    private let icon = UIImageView()
+    private var trackingTouch: UITouch?
+    private var startWindowPoint = CGPoint.zero
+    private var dragged = false
+
+    init(action: KritaAction) {
+        self.action = action
+        super.init(frame: .zero)
+        isMultipleTouchEnabled = false
+        backgroundColor = UIColor.black.withAlphaComponent(0.62)
+        layer.borderWidth = 2
+        layer.borderColor = UIColor.systemTeal.withAlphaComponent(0.95).cgColor
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.45
+        layer.shadowRadius = 8
+        layer.shadowOffset = CGSize(width: 0, height: 2)
+        icon.image = Self.iconImage(for: action)
+        icon.tintColor = UIColor.white.withAlphaComponent(0.92)
+        icon.contentMode = .scaleAspectFit
+        icon.isUserInteractionEnabled = false
+        addSubview(icon)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityLabel = action.accessibilityLabel
+        accessibilityHint = action.accessibilityHint
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        icon.frame = bounds.insetBy(dx: 15, dy: 15)
+        layer.cornerRadius = min(bounds.width, bounds.height) / 2
+        layer.shadowPath = UIBezierPath(ovalIn: bounds).cgPath
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        let radius = min(bounds.width, bounds.height) / 2
+        guard radius > 0 else { return false }
+        let dx = point.x - bounds.midX
+        let dy = point.y - bounds.midY
+        return dx * dx + dy * dy <= radius * radius
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard trackingTouch == nil, let touch = touches.first else { return }
+        trackingTouch = touch
+        startWindowPoint = touch.location(in: nil)
+        dragged = false
+        setPressed(true)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = trackingTouch,
+              touches.contains(where: { $0 === touch }) else { return }
+        let current = touch.location(in: nil)
+        let dx = current.x - startWindowPoint.x
+        let dy = current.y - startWindowPoint.y
+        if !dragged, dx * dx + dy * dy > 64 {
+            dragged = true
+            setPressed(false)
+            onDragBegan?()
+        }
+        if dragged {
+            onDragMoved?(CGPoint(x: dx, y: dy))
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = trackingTouch,
+              touches.contains(where: { $0 === touch }) else { return }
+        let wasDragged = dragged
+        finishTracking()
+        if wasDragged {
+            onDragEnded?()
+        } else {
+            onTap?(action)
+        }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard trackingTouch != nil else { return }
+        let wasDragged = dragged
+        finishTracking()
+        if wasDragged {
+            onDragEnded?()
+        }
+    }
+
+    func cancelTracking() {
+        guard trackingTouch != nil else { return }
+        let wasDragged = dragged
+        finishTracking()
+        if wasDragged {
+            onDragEnded?()
+        }
+    }
+
+    override func accessibilityActivate() -> Bool {
+        onTap?(action)
+        return true
+    }
+
+    private func finishTracking() {
+        trackingTouch = nil
+        dragged = false
+        setPressed(false)
+    }
+
+    private func setPressed(_ pressed: Bool) {
+        backgroundColor = pressed
+            ? UIColor.systemTeal.withAlphaComponent(0.95)
+            : UIColor.black.withAlphaComponent(0.62)
+        icon.tintColor = pressed
+            ? UIColor.black.withAlphaComponent(0.85)
+            : UIColor.white.withAlphaComponent(0.92)
+        layer.borderColor = (pressed ? UIColor.white : UIColor.systemTeal)
+            .withAlphaComponent(0.95).cgColor
+        layer.borderWidth = pressed ? 3 : 2
+        layer.shadowColor = (pressed ? UIColor.systemTeal : UIColor.black).cgColor
+        layer.shadowOpacity = pressed ? 0.95 : 0.45
+        layer.shadowRadius = pressed ? 16 : 8
+        layer.shadowOffset = pressed ? .zero : CGSize(width: 0, height: 2)
+        transform = pressed
+            ? CGAffineTransform(scaleX: 1.06, y: 1.06)
+            : .identity
+    }
+
+    private static func iconImage(for action: KritaAction) -> UIImage {
+        let configuration = UIImage.SymbolConfiguration(
+            pointSize: 22, weight: .semibold)
+        if let image = UIImage(systemName: action.symbolName,
+                               withConfiguration: configuration) {
+            return image
+        }
+        if let image = UIImage(systemName: action.fallbackSymbolName,
+                               withConfiguration: configuration) {
+            return image
+        }
+        return textImage(action.shortTitle)
+    }
+
+    private static func textImage(_ title: String) -> UIImage {
+        let size = CGSize(width: 30, height: 30)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let image = renderer.image { _ in
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 14, weight: .bold),
+                .foregroundColor: UIColor.white
+            ]
+            let text = title as NSString
+            let bounds = text.size(withAttributes: attributes)
+            text.draw(at: CGPoint(x: (size.width - bounds.width) / 2,
+                                  y: (size.height - bounds.height) / 2),
+                      withAttributes: attributes)
+        }
+        return image.withRenderingMode(.alwaysTemplate)
+    }
+}
+
+/// Always-visible Krita toolbar when the connected PC advertises the action bit.
+final class KritaBarView: UIView {
+    static let buttonSize: CGFloat = 54
+    static let spacing: CGFloat = 6
+    static let preferredSize = CGSize(
+        width: CGFloat(KritaAction.allCases.count) * buttonSize
+            + CGFloat(KritaAction.allCases.count - 1) * spacing,
+        height: buttonSize)
+
+    var onAction: ((KritaAction) -> Void)?
+    var onDrop: ((CGPoint) -> Void)?
+
+    private var buttons: [KritaActionButton] = []
+    private var dragStartCenter = CGPoint.zero
+    private(set) var isDragging = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isMultipleTouchEnabled = false
+        for action in KritaAction.allCases {
+            let button = KritaActionButton(action: action)
+            button.onTap = { [weak self] action in self?.onAction?(action) }
+            button.onDragBegan = { [weak self] in self?.beginDrag() }
+            button.onDragMoved = { [weak self] delta in self?.drag(by: delta) }
+            button.onDragEnded = { [weak self] in self?.endDrag() }
+            addSubview(button)
+            buttons.append(button)
+        }
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        for (index, button) in buttons.enumerated() {
+            button.frame = CGRect(
+                x: CGFloat(index) * (Self.buttonSize + Self.spacing),
+                y: 0,
+                width: Self.buttonSize,
+                height: Self.buttonSize)
+        }
+    }
+
+    func cancelTracking() {
+        isDragging = false
+        for button in buttons {
+            button.cancelTracking()
+        }
+    }
+
+    private func beginDrag() {
+        dragStartCenter = center
+        isDragging = true
+    }
+
+    private func drag(by delta: CGPoint) {
+        guard isDragging, let parent = superview else { return }
+        let margin: CGFloat = 4
+        let halfWidth = bounds.width / 2
+        let halfHeight = bounds.height / 2
+        var x = dragStartCenter.x + delta.x
+        var y = dragStartCenter.y + delta.y
+        if parent.bounds.width >= bounds.width + margin * 2 {
+            x = min(max(x, parent.bounds.minX + halfWidth + margin),
+                    parent.bounds.maxX - halfWidth - margin)
+        } else {
+            x = parent.bounds.midX
+        }
+        if parent.bounds.height >= bounds.height + margin * 2 {
+            y = min(max(y, parent.bounds.minY + halfHeight + margin),
+                    parent.bounds.maxY - halfHeight - margin)
+        } else {
+            y = parent.bounds.midY
+        }
+        center = CGPoint(x: x, y: y)
+    }
+
+    private func endDrag() {
+        guard isDragging else { return }
+        isDragging = false
+        onDrop?(center)
+    }
+}
+
 final class PenView: UIView {
     weak var link: FoxPenLink?
     var settings: FoxPenSettings?
@@ -1424,8 +1776,11 @@ final class PenView: UIView {
         frame: CGRect(x: 0, y: 0, width: 54, height: 54))
     private let pcGestureButton = PCGestureButton(
         frame: CGRect(x: 0, y: 0, width: 54, height: 54))
+    private let kritaBar = KritaBarView(
+        frame: CGRect(origin: .zero, size: KritaBarView.preferredSize))
     private var settingsButtonInstalled = false
     private var pcGestureAvailable = false
+    private var kritaActionsAvailable = false
     private var pcGestureHeld = false
     private var pcTouchIDs: [UITouch: Int] = [:]
     private var pcTouchesSent = false
@@ -1467,6 +1822,14 @@ final class PenView: UIView {
     func prepareForDisplay() {
         guard !settingsButtonInstalled else { return }
         settingsButtonInstalled = true
+        kritaBar.onAction = { [weak self] action in
+            self?.link?.sendKritaAction(action)
+        }
+        kritaBar.onDrop = { [weak self] center in
+            self?.moveKritaBar(to: center)
+        }
+        addSubview(kritaBar)
+        kritaBar.isHidden = true
         settingsButton.onTap = { [weak self] in self?.onOpenSettings?() }
         settingsButton.onDrop = { [weak self] center in
             self?.moveSettingsButton(to: center)
@@ -1498,6 +1861,7 @@ final class PenView: UIView {
             y: bounds.height * CGFloat(cfg.buttonY))
         settingsButton.alpha = CGFloat(cfg.buttonOpacity)
         positionPCGestureButton()
+        positionKritaBar()
     }
 
     /// Keep the hold button beside the gear, flipping to its left near the right edge.
@@ -1514,6 +1878,37 @@ final class PenView: UIView {
         pcGestureButton.center = CGPoint(x: x, y: settingsButton.center.y)
     }
 
+    private func positionKritaBar() {
+        guard bounds.width > 0, bounds.height > 0, !kritaBar.isDragging else { return }
+        let cfg = config
+        let margin: CGFloat = 4
+        let halfWidth = kritaBar.bounds.width / 2
+        let halfHeight = kritaBar.bounds.height / 2
+        var x = bounds.width * CGFloat(cfg.kritaBarX)
+        var y = bounds.height * CGFloat(cfg.kritaBarY)
+        if bounds.width >= kritaBar.bounds.width + margin * 2 {
+            x = min(max(x, halfWidth + margin), bounds.width - halfWidth - margin)
+        } else {
+            x = bounds.midX
+        }
+        if bounds.height >= kritaBar.bounds.height + margin * 2 {
+            y = min(max(y, halfHeight + margin), bounds.height - halfHeight - margin)
+        } else {
+            y = bounds.midY
+        }
+        kritaBar.center = CGPoint(x: x, y: y)
+        kritaBar.alpha = CGFloat(cfg.buttonOpacity)
+    }
+
+    private func moveKritaBar(to center: CGPoint) {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        var next = config
+        next.kritaBarX = min(max(Double(center.x / bounds.width), 0), 1)
+        next.kritaBarY = min(max(Double(center.y / bounds.height), 0), 1)
+        settings?.config = next
+        positionKritaBar()
+    }
+
     /// The PC advertises touch gesture support in the video frame header.
     func setPCGestureAvailable(_ available: Bool) {
         guard available != pcGestureAvailable else { return }
@@ -1524,6 +1919,17 @@ final class PenView: UIView {
             setPCGestureHeld(false)
         }
         positionPCGestureButton()
+    }
+
+    /// The PC advertises Krita action buttons in the video frame header.
+    func setKritaActionsAvailable(_ available: Bool) {
+        guard available != kritaActionsAvailable else { return }
+        kritaActionsAvailable = available
+        kritaBar.isHidden = !available
+        if !available {
+            kritaBar.cancelTracking()
+        }
+        positionKritaBar()
     }
 
     private func setPCGestureHeld(_ held: Bool) {
@@ -1673,6 +2079,7 @@ final class PenView: UIView {
     func resetInteractionState() {
         pcGestureHeld = false
         pcGestureButton.cancelTracking()
+        kritaBar.cancelTracking()
         releasePCTouches(send: false)
         pen = nil
         palmTouches.removeAll()
@@ -2184,6 +2591,7 @@ final class FoxPenLink: ObservableObject {
     @Published var display = DisplayTransform()
     @Published private(set) var interactionSerial = 0
     @Published private(set) var supportsPCTouch = false
+    @Published private(set) var supportsKritaActions = false
 
     private var listener: NWListener?
     private var peer: NWConnection?
@@ -2340,6 +2748,7 @@ final class FoxPenLink: ObservableObject {
         authCode = ""
         image = nil
         supportsPCTouch = false
+        supportsKritaActions = false
         buffer.removeAll(keepingCapacity: true)
         expected = 0
         status = "Waiting for USB"
@@ -2374,6 +2783,7 @@ final class FoxPenLink: ObservableObject {
             old.cancel()
         }
         supportsPCTouch = false
+        supportsKritaActions = false
         peer = connection
         connection.stateUpdateHandler = { [weak self, weak connection] state in
             guard let self = self, let connection = connection, self.peer === connection else { return }
@@ -2403,6 +2813,7 @@ final class FoxPenLink: ObservableObject {
         awaitingAuth = false
         authCode = ""
         supportsPCTouch = false
+        supportsKritaActions = false
         buffer.removeAll(keepingCapacity: true)
         expected = 0
         status = "Waiting for USB reconnect"
@@ -2430,6 +2841,12 @@ final class FoxPenLink: ObservableObject {
     func sendRedo() {
         guard image != nil else { return }
         send("K redo\n")
+    }
+
+    /// Send one of the fixed Krita toolbar actions advertised by the PC.
+    func sendKritaAction(_ action: KritaAction) {
+        guard image != nil, supportsKritaActions else { return }
+        send("A \(action.rawValue)\n")
     }
 
     /// Send all forwarded finger contacts as one PC touch frame. An empty list lifts them.
@@ -2465,8 +2882,13 @@ final class FoxPenLink: ObservableObject {
             self.buffer.append(data)
             if self.expected == 0 && self.buffer.count == 4 {
                 let header = self.buffer.reduce(0) { $0 * 256 + Int($1) }
-                let supported = ((header >> 24) & 0x01) != 0
+                let flags = (header >> 24) & 0xFF
+                let supported = (flags & 0x01) != 0
+                let kritaSupported = (flags & 0x02) != 0
                 if self.supportsPCTouch != supported { self.supportsPCTouch = supported }
+                if self.supportsKritaActions != kritaSupported {
+                    self.supportsKritaActions = kritaSupported
+                }
                 self.expected = header & 0xFFFFFF  // The upper 8 bits carry feature flags.
                 self.buffer.removeAll(keepingCapacity: true)
                 guard (1...16000000).contains(self.expected) else { self.reset(connection); return }

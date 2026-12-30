@@ -156,7 +156,8 @@ class RunTests(unittest.TestCase):
         self.assertEqual([nudge.calls for nudge in nudgers], [1])
         with open(header_file) as handle:
             header = handle.read()
-        self.assertEqual(header, '01000006')
+        self.assertEqual(header, '03000006',
+                         'Touch and Krita capabilities are advertised when the devices exist')
         self.assertIn('Streaming eDP-1 1920x1080', out.getvalue())
 
     def test_multiple_candidates_use_visible_code(self):

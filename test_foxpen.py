@@ -27,6 +27,10 @@ PEN_CODES = types.SimpleNamespace(
 MOUSE_CODES = types.SimpleNamespace(
     EV_KEY=1, EV_REL=2, BTN_LEFT=272, REL_X=0, REL_Y=1, BUS_USB=3)
 
+KEYBOARD_CODES = types.SimpleNamespace(
+    EV_KEY=1, BUS_USB=3, KEY_LEFTCTRL=29, KEY_LEFTSHIFT=42, KEY_LEFTALT=56,
+    KEY_Z=44, KEY_X=45, KEY_B=48, KEY_7=8, KEY_8=9, KEY_9=10, KEY_L=38)
+
 
 class FakeTouchUI:
     def __init__(self):
@@ -105,6 +109,12 @@ class FrameTests(unittest.TestCase):
     def test_feature_flag(self):
         self.assertEqual(f.frame(JPEG, f.FRAME_FLAG_TOUCH),
                          bytes.fromhex('01000006') + JPEG)
+
+    def test_krita_feature_flag(self):
+        self.assertEqual(f.frame(JPEG, f.FRAME_FLAG_KRITA),
+                         bytes.fromhex('02000006') + JPEG)
+        self.assertEqual(f.frame(JPEG, f.FRAME_FLAG_TOUCH | f.FRAME_FLAG_KRITA),
+                         bytes.fromhex('03000006') + JPEG)
 
     def test_rejects(self):
         for data in (b'', b'\xff\xd8', b'\xff\xd8abc', b'\xff\xd8' + b'x' * f.MAX_FRAME + b'\xff\xd9'):
@@ -293,6 +303,30 @@ class MouseTests(unittest.TestCase):
         ])
 
 
+class KeyboardTests(unittest.TestCase):
+    def test_device_supports_krita_shortcut_keys(self):
+        calls = []
+
+        class FakeUInput:
+            def __init__(self, events, **kwargs):
+                calls.append((events, kwargs))
+
+        fake = types.ModuleType('evdev')
+        fake.UInput = FakeUInput
+        fake.ecodes = KEYBOARD_CODES
+        with patch.dict(sys.modules, {'evdev': fake}):
+            f.keyboard()
+
+        events, kwargs = calls[0]
+        self.assertEqual(kwargs['name'], 'FoxPen USB Keyboard')
+        self.assertEqual(kwargs['bustype'], KEYBOARD_CODES.BUS_USB)
+        keys = events[KEYBOARD_CODES.EV_KEY]
+        for name in ('KEY_LEFTCTRL', 'KEY_LEFTSHIFT', 'KEY_LEFTALT',
+                     'KEY_Z', 'KEY_B', 'KEY_X', 'KEY_7', 'KEY_8', 'KEY_9',
+                     'KEY_L'):
+            self.assertIn(getattr(KEYBOARD_CODES, name), keys)
+
+
 class EmitTests(unittest.TestCase):
     def test_pen_lift_releases_tip_before_leaving_proximity(self):
         fake = types.ModuleType('evdev')
@@ -373,9 +407,20 @@ class LinkTests(unittest.TestCase):
     def test_frame_feature_flag_matches_device(self):
         self.assertEqual(f.Link(io.BytesIO(b''), None, 1).frame_flags, 0)
         self.assertEqual(
+            f.Link(io.BytesIO(b''), None, 1, keyboard='keys').frame_flags, 0)
+        self.assertEqual(
             f.Link(io.BytesIO(b''), None, 1,
                    touchscreen=FakeGestureDevice()).frame_flags,
             f.FRAME_FLAG_TOUCH)
+        self.assertEqual(
+            f.Link(io.BytesIO(b''), None, 1, keyboard='keys',
+                   touchscreen=FakeGestureDevice()).frame_flags,
+            f.FRAME_FLAG_TOUCH)
+        self.assertEqual(
+            f.Link(io.BytesIO(b''), None, 1, keyboard='keys',
+                   touchscreen=FakeGestureDevice(),
+                   on_touch_start=lambda: None).frame_flags,
+            f.FRAME_FLAG_TOUCH | f.FRAME_FLAG_KRITA)
 
     def test_packet_rejected(self):
         link = f.Link(io.BytesIO(b'P 0 0 0 1\nZ 1 2 3 4\n'), 'ui', 1)
@@ -423,6 +468,123 @@ class LinkTests(unittest.TestCase):
         with patch.object(f, 'press_keys'), patch.object(f, 'emit'):
             link.serve()
         self.assertEqual(link.reason, 'packet')
+
+
+class KritaLinkTests(unittest.TestCase):
+    def setUp(self):
+        self.device = FakeGestureDevice()
+        self.starts = []
+        self.on_touch_start = lambda: self.starts.append(1)
+
+    def make_link(self, payload, keyboard='keys', touchscreen=True, pointer=True):
+        return f.Link(
+            io.BytesIO(payload), None, 1, keyboard=keyboard,
+            touchscreen=self.device if touchscreen else None,
+            on_touch_start=self.on_touch_start if pointer else None)
+
+    def test_brush_and_eraser_sequences(self):
+        link = self.make_link(
+            b'A brush\n'
+            b'A eraser\n')
+        with patch.object(f, 'press_keys') as press, \
+                patch.object(f.time, 'sleep') as sleep:
+            link.serve()
+        self.assertEqual(press.call_args_list, [
+            call('keys', ('KEY_B',)),
+            call('keys', ('KEY_X',)),
+            call('keys', ('KEY_X',)),
+            call('keys', ('KEY_LEFTCTRL', 'KEY_LEFTALT', 'KEY_8')),
+            call('keys', ('KEY_B',)),
+            call('keys', ('KEY_X',)),
+            call('keys', ('KEY_X',)),
+            call('keys', ('KEY_LEFTCTRL', 'KEY_LEFTALT', 'KEY_7')),
+        ])
+        self.assertEqual(sleep.call_args_list,
+                         [call(f.KRITA_SEQUENCE_DELAY)] * 6)
+        self.assertEqual(link.reason, 'eof')
+
+    def test_smudge_and_liquify_sequences(self):
+        link = self.make_link(b'A smudge\nA liquify\n')
+        with patch.object(f, 'press_keys') as press, \
+                patch.object(f.time, 'sleep') as sleep:
+            link.serve()
+        self.assertEqual(press.call_args_list, [
+            call('keys', ('KEY_B',)),
+            call('keys', ('KEY_X',)),
+            call('keys', ('KEY_X',)),
+            call('keys', ('KEY_LEFTCTRL', 'KEY_LEFTALT', 'KEY_9')),
+            call('keys', ('KEY_LEFTCTRL', 'KEY_LEFTALT', 'KEY_LEFTSHIFT', 'KEY_L')),
+        ])
+        self.assertEqual(sleep.call_args_list,
+                         [call(f.KRITA_SEQUENCE_DELAY)] * 3)
+        self.assertEqual(link.reason, 'eof')
+
+    def test_krita_actions_need_advertised_controls(self):
+        link = self.make_link(b'A brush\nA eraser\n', keyboard=None)
+        with patch.object(f, 'press_keys') as press:
+            link.serve()
+        press.assert_not_called()
+        self.assertEqual(link.reason, 'eof')
+        self.assertEqual(link.frame_flags, f.FRAME_FLAG_TOUCH)
+        link = self.make_link(b'A brush\n', pointer=False)
+        with patch.object(f, 'press_keys') as press:
+            link.serve()
+        press.assert_not_called()
+        self.assertEqual(link.reason, 'eof')
+        self.assertEqual(link.frame_flags, f.FRAME_FLAG_TOUCH)
+
+    def test_unknown_krita_action_is_rejected(self):
+        link = self.make_link(b'A delete\n')
+        with patch.object(f, 'press_keys'):
+            link.serve()
+        self.assertEqual(link.reason, 'packet')
+
+    def test_palette_uses_last_pen_position(self):
+        link = self.make_link(b'P .25 .5 1 1\nA palette\n')
+        with patch.object(f, 'krita_palette_tap') as tap, \
+                contextlib.redirect_stdout(io.StringIO()):
+            link.serve()
+        self.assertEqual(tap.call_count, 1)
+        args = tap.call_args.args
+        self.assertIs(args[0], self.device)
+        self.assertIs(args[1], self.on_touch_start)
+        self.assertAlmostEqual(args[2], 8192 / 32767, places=5)
+        self.assertAlmostEqual(args[3], 16384 / 32767, places=5)
+
+    def test_palette_uses_center_without_a_pen_sample(self):
+        link = self.make_link(b'A palette\n')
+        with patch.object(f, 'krita_palette_tap') as tap:
+            link.serve()
+        tap.assert_called_once_with(self.device, self.on_touch_start, 0.5, 0.5)
+
+    def test_palette_is_ignored_during_a_pc_touch_gesture(self):
+        link = self.make_link(b'T 2 0 .25 .5 1 .75 .5\nA palette\n')
+        with patch.object(f, 'krita_palette_tap') as tap:
+            link.serve()
+        tap.assert_not_called()
+        self.assertEqual(link.reason, 'eof')
+
+
+class KritaPaletteTapTests(unittest.TestCase):
+    def test_tap_orders_focus_restore_and_release(self):
+        events = []
+
+        class Touch:
+            def update(self, contacts):
+                events.append(('touch', contacts))
+
+        def nudge():
+            events.append(('nudge', None))
+
+        with patch.object(f.time, 'sleep',
+                          side_effect=lambda seconds: events.append(('sleep', seconds))):
+            f.krita_palette_tap(Touch(), nudge, 0.25, 0.5, hold=0.07)
+        self.assertEqual(events, [
+            ('touch', [(0, 0.25, 0.5)]),
+            ('nudge', None),
+            ('sleep', 0.07),
+            ('touch', []),
+        ])
 
 
 class FakeChannel:

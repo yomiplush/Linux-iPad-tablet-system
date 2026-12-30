@@ -25,6 +25,7 @@ MAX_FRAME = 16_000_000
 LINE_LIMIT = 160
 MAX_TOUCH_POINTS = 5
 FRAME_FLAG_TOUCH = 0x01
+FRAME_FLAG_KRITA = 0x02
 PORT = 49321
 HELLO_TIMEOUT = 8.0
 SCAN_PORTS = 10
@@ -36,6 +37,29 @@ CAPTURE_RETRIES = 2
 CAPTURE_RETRY_WAIT = 0.15
 POINTER_NUDGE_DELAY = 0.02
 POINTER_RESTORE_DELAY = 0.005
+KRITA_SEQUENCE_DELAY = 0.03
+KRITA_PALETTE_HOLD = 0.07
+KRITA_ACTIONS = frozenset({b'brush', b'eraser', b'palette', b'smudge', b'liquify'})
+# B selects the Freehand Brush tool but leaves eraser mode active. Swapping the
+# foreground and background colors twice restores both colors and makes Krita
+# leave eraser mode, so every paint-side action starts from paint mode.
+# Ten Brushes slots 7, 8, and 9 select the user's eraser, brush, and Smudge
+# presets, which also gives the Brush button a known preset after Smudge.
+KRITA_TOOL_STEPS = (('KEY_B',), ('KEY_X',), ('KEY_X',))
+KRITA_ERASER_STEPS = KRITA_TOOL_STEPS + (
+    ('KEY_LEFTCTRL', 'KEY_LEFTALT', 'KEY_7'),)
+KRITA_BRUSH_STEPS = KRITA_TOOL_STEPS + (
+    ('KEY_LEFTCTRL', 'KEY_LEFTALT', 'KEY_8'),)
+KRITA_SMUDGE_STEPS = KRITA_TOOL_STEPS + (
+    ('KEY_LEFTCTRL', 'KEY_LEFTALT', 'KEY_9'),)
+KRITA_LIQUIFY_STEPS = (
+    ('KEY_LEFTCTRL', 'KEY_LEFTALT', 'KEY_LEFTSHIFT', 'KEY_L'),)
+KRITA_STEPS = {
+    b'brush': KRITA_BRUSH_STEPS,
+    b'eraser': KRITA_ERASER_STEPS,
+    b'smudge': KRITA_SMUDGE_STEPS,
+    b'liquify': KRITA_LIQUIFY_STEPS,
+}
 RETRY_REASONS = frozenset({'eof', 'peer', 'ack', 'write'})
 EXIT_ENV = 1
 EXIT_LINK = 2
@@ -251,11 +275,12 @@ def tablet():
 
 
 def keyboard():
-    """Create the virtual keyboard for undo and redo."""
+    """Create the virtual keyboard for undo, redo, and Krita shortcuts."""
     from evdev import UInput, ecodes as e
 
     return UInput(
-        {e.EV_KEY: [e.KEY_LEFTCTRL, e.KEY_LEFTSHIFT, e.KEY_Z]},
+        {e.EV_KEY: [e.KEY_LEFTCTRL, e.KEY_LEFTSHIFT, e.KEY_LEFTALT, e.KEY_Z,
+                    e.KEY_B, e.KEY_X, e.KEY_7, e.KEY_8, e.KEY_9, e.KEY_L]},
         name='FoxPen USB Keyboard', bustype=e.BUS_USB)
 
 
@@ -416,6 +441,38 @@ def press_keys(ui, names):
         for code in reversed(codes):
             ui.write(e.EV_KEY, code, 0)
         ui.syn()
+
+
+def press_sequences(ui, sequences):
+    """Press independent key combinations in order, with a short gap."""
+    for index, keys in enumerate(sequences):
+        press_keys(ui, keys)
+        if index + 1 < len(sequences):
+            time.sleep(KRITA_SEQUENCE_DELAY)
+
+
+def krita_palette_tap(touchscreen, on_touch_start, x, y, hold=KRITA_PALETTE_HOLD):
+    """Show Krita's pop-up widget with a synthetic one-finger canvas tap.
+
+    Krita's default input profile binds Show Popup Widget to a one-finger tap.
+    A pointer nudge after the touch-down restores Krita's canvas pointer focus,
+    the same way a forwarded PC gesture does.
+    """
+    down = False
+    try:
+        touchscreen.update([(0, x, y)])
+        down = True
+        if on_touch_start is not None:
+            on_touch_start()
+        time.sleep(hold)
+    except OSError as exc:
+        print(f'Virtual touchscreen input failed: {exc}', file=sys.stderr)
+    finally:
+        if down:
+            try:
+                touchscreen.update([])
+            except OSError as exc:
+                print(f'Virtual touchscreen input failed: {exc}', file=sys.stderr)
 
 
 def sample(line, gamma, screen=None):
@@ -637,12 +694,37 @@ class Link:
         self.touchscreen = touchscreen
         self.on_touch_start = on_touch_start
         self.touch_active = False
+        self.krita_available = (keyboard is not None and touchscreen is not None
+                                and on_touch_start is not None)
         self.frame_flags = FRAME_FLAG_TOUCH if touchscreen is not None else 0
+        if self.krita_available:
+            self.frame_flags |= FRAME_FLAG_KRITA
         self.ready = threading.Event()
         self.stop = threading.Event()
         self.reason = None
         self.last = (0, 0)
+        self.has_pen = False
         self.thread = None
+
+    def handle_krita(self, action):
+        """Run one of the fixed Krita toolbar actions."""
+        if action == b'palette':
+            if self.touch_active:
+                return
+            x, y = (0.5, 0.5)
+            if self.has_pen:
+                x, y = self.last[0] / 32767, self.last[1] / 32767
+            krita_palette_tap(self.touchscreen, self.on_touch_start, x, y)
+            return
+
+        sequences = KRITA_STEPS.get(action)
+        if sequences is None:
+            return
+
+        try:
+            press_sequences(self.keyboard, sequences)
+        except OSError as exc:
+            print(f'Virtual keyboard input failed: {exc}', file=sys.stderr)
 
     def start(self):
         self.thread = threading.Thread(target=self.serve, daemon=True)
@@ -696,8 +778,16 @@ class Link:
                                 self.on_touch_start()
                     self.touch_active = bool(contacts)
                     continue
+                if line.startswith(b'A '):
+                    action = line[2:-1]
+                    if action not in KRITA_ACTIONS:
+                        raise ValueError('Unknown action')
+                    if self.krita_available:
+                        self.handle_krita(action)
+                    continue
                 point = sample(line, self.gamma, self.screen)
                 self.last = point[:2]
+                self.has_pen = True
                 if self.ui is None:
                     print(*point, flush=True)
                 else:
