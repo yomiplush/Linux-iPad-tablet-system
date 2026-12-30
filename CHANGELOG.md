@@ -9,6 +9,7 @@
 - **Pen lift ordering.** The virtual pen releases the tip while still in proximity, then removes the tool from proximity in a separate frame, matching a normal pen lift.
 - **Compatibility.** FOX1, FOX2, AUTH, P, K, and T are unchanged. PC gesture mode still interoperates with 0.13.0 and later; update both the PC and iPad to 0.13.2 for the fixes in this release.
 - **Tests and builds.** The Linux suite grows to 138 tests, adding virtual mouse creation, pointer-nudge frame order, scheduled nudge execution, once-per-gesture touch-start detection, and backend wiring. The iPad app is 0.13.2 build 25 for iPadOS 16 or later and is unsigned; the PC is 0.13.2.
+- **Release and deployment.** GitHub Actions run 52727773647 built the final IPA on macOS 15 Intel and the AppImage on Linux, then attached both with SHA-256 files to Release v0.13.2. Verified the IPA metadata, AppImage contents, isolated curl and AppImage installs, ThinkPad deployment and environment checks, website files, and all four release asset URLs. Test run 52727663811 passed all 138 tests. The final 0.13.2 iPad/Krita check is tracked in DESIGN.md.
 
 ## 0.13.0 — 2026-12-30
 

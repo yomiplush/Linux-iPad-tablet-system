@@ -350,6 +350,6 @@ Exit 0 is a normal stop, including Ctrl+C. Exit 1 is an argument or environment 
 - Linux backend, GUI, watcher, tests, and distribution scripts are in the repository root.
 - Design and verification plan: [DESIGN.md](DESIGN.md).
 - Build CI: GitHub Actions workflow `Release build (IPA / AppImage)`.
-- Release v0.13.2: see the [GitHub Release](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/tag/v0.13.2) and [DESIGN.md](DESIGN.md) for build and verification details.
+- Release v0.13.2: [test run 52727663811](https://github.com/yomiplush/Linux-iPad-tablet-system/actions/runs/52727663811) passed all 138 tests. [Release build 52727773647](https://github.com/yomiplush/Linux-iPad-tablet-system/actions/runs/52727773647) built the IPA and AppImage, and the [GitHub Release](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/tag/v0.13.2) has the assets and SHA-256 files; the ThinkPad and website were updated. See [DESIGN.md](DESIGN.md) for verification details.
 - Tests: `python3 -B -m unittest -v` (138 tests).
 - Headless GUI check: `python3 ~/.local/share/foxpen/foxpen_gui.py --self-test`.
