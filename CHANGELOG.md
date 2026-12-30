@@ -25,6 +25,10 @@ PC 側は画面取得と USB の受信確認を実測してフレームレート
   実測からの目標fps計算、旧GUI設定の移行、GUIコマンドの既定値を追加した。
   GitHub Actions の macOS 15 Intel ランナー（Xcode 16.4）で iOS 16 向けビルドに成功し、
   IPA は 0.11.0/build 17、MinimumOSVersion 16.0、iPad 専用、符号なしを確認した
+- GitHub Actions の macOS 15 Intel ランナー（Xcode 16.4）で IPA、Linux ランナーで
+  AppImage をビルドし、Release v0.11.0 に添付した。AppImage の同梱 PC ファイルが
+  リポジトリと一致すること、隔離 HOME での AppImage と `FOXPEN_REF=v0.11.0` の
+  curl 導入を確認した
 - 互換性: FOX1/FOX2/AUTH/P/K の形式は 0.10.0 から変えない。iPad アプリ 0.10.0 と
   PC 0.11.0、iPad アプリ 0.11.0 と PC 0.10.0 を組み合わせても同じ形式で動く。
   フレームレート自動調整は PC 側だけの変更

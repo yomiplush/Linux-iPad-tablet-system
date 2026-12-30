@@ -333,7 +333,7 @@
 
   <h2>更新</h2>
   <ul>
-    <li><b>0.11.0</b> — Apple Pencil が画面に触れていないとき、パームと判定した接触だけでは指の操作を止めず、手のひらを置いたまま2本指の拡大・回転・移動と2本/3本指タップを使えるようにした。PC は画面取得と受信確認の実測からフレームレートを自動調整し、既定の上限を60にした。旧GUI設定の24は一度だけ60へ移行する。テストは110件。GitHub Actions の macOS 15 Intel ランナー（Xcode 16.4）で IPA をビルドし、0.11.0/build 17、MinimumOSVersion 16.0、iPad 専用、符号なしを確認した。iPadOS 16 実機でのパーム中の指操作は未確認。</li>
+    <li><b>0.11.0</b> — Apple Pencil が画面に触れていないとき、パームと判定した接触だけでは指の操作を止めず、手のひらを置いたまま2本指の拡大・回転・移動と2本/3本指タップを使えるようにした。PC は画面取得と受信確認の実測からフレームレートを自動調整し、既定の上限を60にした。旧GUI設定の24は一度だけ60へ移行する。テストは110件。GitHub Actions の macOS 15 Intel ランナー（Xcode 16.4）で IPA をビルドし、0.11.0/build 17、MinimumOSVersion 16.0、iPad 専用、符号なしを確認して Release v0.11.0 に添付した。AppImage の同梱 PC ファイル一致と、隔離 HOME での AppImage / <code>FOXPEN_REF=v0.11.0</code> の curl 導入を確認した。iPadOS 16 実機でのパーム中の指操作は未確認。</li>
     <li><b>0.10.0</b> — iPadOS 16 以降の iPad 全機種に対応。汎用スタイラスの1本指描画（既定オフ、約80msの待機）、手のひらを置いたままの描画、固定筆圧と「常に固定筆圧で描く」を追加。テストは 98 件。GitHub Actions で IPA（0.10.0/build 16、MinimumOSVersion 16.0）と AppImage をビルドし、Release v0.10.0 に添付した。iPadOS 16 実機での汎用スタイラス・1本指描画・固定筆圧と、iPad 全機種での動作は実機未確認。</li>
     <li><b>0.9.0</b> — iPad アプリを 0.9.0（build 15）にし、2本指回転、パームリジェクション、筆圧カーブと筆圧テスト・自動調整、自己診断・設定の自動修復を追加。PC は画面取得の再試行と出力再検出、watch はセッション環境の補完を強化（Xwayland の内部ソケットを除外）。テストは 96 件。回転・パーム・筆圧テストは iPad 実機で未確認。GitHub Actions で IPA と AppImage をビルドし、Release v0.9.0 に添付した。Wi-Fi は実装していない。</li>
     <li><b>0.8.0</b> — iPad アプリを 0.8.0（build 14）にし、ドラッグできる設定ボタン、ピンチズーム/2本指パン、2本指タップ=元に戻す、3本指タップ=やり直しを追加。PC に仮想キーボードを追加し、X11（maim）と sway に対応。GNOME / KDE の Wayland は未対応。curl セットアップと AppImage インストーラを追加し、GitHub Actions で IPA と AppImage をビルドして Release に添付した。Wi-Fi は平文プロトコルのため追加していない。テストは 88 件。</li>
