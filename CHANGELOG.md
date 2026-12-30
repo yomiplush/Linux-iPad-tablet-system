@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.15.0 — 2026-12-31
+
+**Adds a hold-only Shift control for brush-size dragging and a Transform button to the Krita action bar.**
+
+- **Shift hold.** With PC FoxPen 0.15.0 or later, the iPad Krita bar adds a hold-only **⇧** control. Holding it holds Left Shift on the PC virtual keyboard; dragging the Apple Pencil on the Krita canvas changes the primary setting (brush size with the Krita default profile) through Krita's `Change Primary Setting` action. Releasing the control releases Shift. The button cannot drag the bar. Generated Krita shortcuts and palette taps temporarily lift a held Shift and restore it afterward, and the PC releases Shift when the link ends.
+- **Transform and layout.** The new **Transform** button activates Krita's Transform Tool for a layer or selection using the default `Ctrl+T` shortcut. Liquify remains available. With extended support the bar has seven controls: Shift, Eraser, Brush, Brush Palette, Smudge, Liquify, and Transform.
+- **Protocol and compatibility.** The video header's top-byte feature bits gain bit 2 for the extended controls. The PC accepts `A shift_down`, `A shift_up`, and `A transform` in addition to the five 0.14.0 actions. Older iPads ignore bit 2 and never send the new actions; a 0.15.0 iPad hides Shift and Transform when the PC does not set bit 2, leaving the original five controls. FOX1, FOX2, AUTH, P, K, and T are unchanged, and PC gesture mode still interoperates with 0.13.0 and later.
+- **Krita setup.** No additional Krita setup is needed when the Krita Default input profile keeps `Change Primary Setting` on Shift+left drag and the default Transform Tool shortcut is `Ctrl+T`. The existing Eraser, Brush, Smudge, Brush Palette, and Liquify setup (Krita Python/Qt bindings, Ten Brushes, preset and shortcut assignments, and default B/X) remains required for those controls. FoxPen does not modify Krita.
+- **Tests and verification.** The Linux suite grows to 158 tests, adding frame flag bit 2, keyboard key T, Transform and Shift sequences, held-Shift release and restoration, disconnect cleanup, and Swift source and help checks. Krita 6.0.5's Shift+drag brush-size behavior was verified in an isolated X11 session. The 0.15.0 test build passed test run 52841328806 and build run 52841337372. The iPad app is 0.15.0 build 27 for iPadOS 16 or later and is unsigned.
+
 ## 0.14.0 — 2026-12-30
 
 **A draggable Krita action bar on the iPad selects Krita's eraser, brush, and Smudge presets, opens the brush pop-up palette at the pen position, and starts Liquify.**

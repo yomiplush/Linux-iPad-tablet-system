@@ -1,21 +1,21 @@
-# FoxPen USB 0.14.0
+# FoxPen USB 0.15.0
 
-Turn an iPad into a USB pen display for a Linux PC. FoxPen mirrors one PC output to the iPad and sends Apple Pencil position, pressure, and finger gestures back to the PC as a virtual pen and virtual keyboard. PC gesture mode can also send two-finger zoom and rotation and three-finger pan as touch gestures. The 0.14.0 Krita action bar adds five round controls for Krita's eraser, brush, brush pop-up palette, Smudge, and Liquify.
+Turn an iPad into a USB pen display for a Linux PC. FoxPen mirrors one PC output to the iPad and sends Apple Pencil position, pressure, and finger gestures back to the PC as a virtual pen and virtual keyboard. PC gesture mode can also send two-finger zoom and rotation and three-finger pan as touch gestures. The 0.15.0 Krita action bar adds a hold-only Shift control for Krita's brush-size drag and a Transform button alongside the eraser, brush, brush pop-up palette, Smudge, and Liquify controls.
 
-- [Release v0.14.0](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/tag/v0.14.0)
+- [Release v0.15.0](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/tag/v0.15.0)
 - [Design document](DESIGN.md)
 - [Changelog](CHANGELOG.md)
 - [Usage page](https://foxpen.yomiplush.dev/) (Tailscale and Authelia only)
 
-FoxPen 0.14.0 adds an optional Krita action bar. It appears when PC FoxPen 0.14.0 or later advertises support. The buttons use Krita's Ten Brushes presets and shortcuts, so the bar needs a one-time Krita setup with Krita's Python/Qt bindings and Ten Brushes; the FoxPen installer does not modify Krita configuration. Existing mirroring, input, and PC gesture behavior is unchanged.
+FoxPen 0.15.0 extends the optional Krita action bar. The new hold-only Shift control holds the PC Shift key while a finger presses it, so dragging the Apple Pencil on the canvas changes the brush size through Krita's default Change Primary Setting binding. The new Transform button selects Krita's Transform Tool for a layer or selection. These two controls require PC FoxPen 0.15.0 or later; the original five Krita controls still require 0.14.0 or later. The new controls add no Krita setup when the Krita Default input profile keeps Change Primary Setting on Shift+left drag and the default Ctrl+T shortcut remains in use. Existing mirroring, input, and PC gesture behavior is unchanged.
 
-## What's new in 0.14.0
+## What's new in 0.15.0
 
-- **Krita action bar.** When the connected PC advertises Krita buttons, the iPad shows a draggable bar with five round buttons: Eraser, Brush, Brush Palette, Smudge, and Liquify. The bar is always visible while support is advertised, not hold-only. Any button can drag the whole bar; its center persists and `Settings > Floating buttons > Reset Krita bar position` restores the default. Button opacity follows the floating button opacity. The bar is hidden when the PC does not set the Krita feature flag.
-- **PC Krita actions.** The video header's top-byte bit 1 marks Krita action support. The PC accepts exactly `A brush`, `A eraser`, `A palette`, `A smudge`, and `A liquify`; unknown actions stop the link with `packet`. The PC selects the Freehand Brush tool and swaps foreground and background colors twice before selecting a Ten Brushes preset. Krita's B shortcut alone leaves eraser mode active; the double swap restores both colors and leaves eraser mode. Eraser, Brush, and Smudge select Ten Brushes slots 7, 8, and 9. Brush Palette sends one synthetic one-finger tap at the last pen position (or the center before the first pen sample) and ignores it while PC touch forwarding is active. Liquify sends `Ctrl+Alt+Shift+L`. The PC advertises the capability only when its virtual keyboard, touchscreen, and pointer-focus mouse exist.
-- **Krita setup and limits.** One-time setup is required: install Krita's Python/Qt bindings (PyQt6 for Krita 6; for example `python-pyqt6` on Arch), enable Ten Brushes, assign an eraser, brush, and Smudge to slots 7, 8, and 9, turn off Ten Brushes' previous-preset toggle, assign `Ctrl+Alt+Shift+L` to `Transform Tool (Liquify Transform)`, and keep Krita's default B and X shortcuts. The reference PC uses `a) Eraser Circle`, its last brush `m) RGBA 06 Rock`, and the active Color Smudge preset `k) Blender Smear`; `Smudge soft` is in the legacy Krita_3 bundle that was disabled on that PC. The Brush button recalls slot 8 rather than an arbitrary current brush. Full steps are in [Krita action bar](#krita-action-bar-pc-foxpen-0140-or-later).
-- **Compatibility.** FOX1, FOX2, AUTH, P, K, and T are unchanged. iPad apps older than 0.14.0 ignore feature bit 1 and never send `A`; a 0.14.0 iPad hides the Krita bar when the PC does not set the flag, so older PC backends remain safe. PC gesture mode still interoperates with 0.13.0 and later; 0.14.0 includes the pointer-focus and hold-input fixes from the previous release. The Krita bar requires PC 0.14.0 or later.
-- **Tests and verification.** The Linux suite has 151 tests, adding Krita feature-flag, keyboard-key, fixed-sequence, palette-tap, settings-persistence, source, and help checks. Krita 6.0.5 behavior was verified in an isolated Krita: B alone leaves eraser mode active, swapping colors twice clears eraser mode, preset selection clears it, and Ten Brushes activates the active Color Smudge preset. The bar and its five buttons were confirmed on the reference iPad/Krita setup. The final iPad app is 0.14.0 build 26 for iPadOS 16 or later.
+- **Hold-to-Shift brush sizing.** With PC FoxPen 0.15.0 or later, the Krita bar adds a hold-only **⇧** control. While a finger holds it, the PC holds Left Shift on its virtual keyboard; dragging the Apple Pencil on the Krita canvas changes the primary setting (brush size by default) through Krita's default `Change Primary Setting` action. Releasing the control releases Shift. The Shift control cannot drag the bar. Generated Krita button actions and tap shortcuts temporarily lift the held Shift and restore it afterward; the PC releases Shift when the link ends. Restart FoxPen USB on the PC after upgrading so the new backend advertises the control.
+- **Transform and bar layout.** The new **Transform** button activates Krita's Transform Tool, whose tooltip is `Transform a layer or a selection`, using the default `Ctrl+T` shortcut. The Liquify button remains available. With extended support, the bar contains Shift, Eraser, Brush, Brush Palette, Smudge, Liquify, and Transform; a 0.14.0 PC shows only the original five controls.
+- **Compatibility and protocol.** The video header's top-byte bit 2 marks the extended Krita controls. The PC additionally accepts `A transform`, `A shift_down`, and `A shift_up`. Older iPad apps ignore bit 2 and never send these values. A 0.15.0 iPad hides Shift and Transform when the PC does not set bit 2, so PC 0.14.0 backends remain usable with the original five controls. FOX1, FOX2, AUTH, P, K, and T are unchanged, and PC gesture mode still interoperates with 0.13.0 and later.
+- **Krita setup and limits.** The original eraser, brush, and Smudge controls still need Krita's Python/Qt bindings, Ten Brushes, slots 7-9, the previous-preset toggle off, the Liquify shortcut, and the default B and X shortcuts. The new controls need no additional Krita setup when the Krita Default input profile keeps `Change Primary Setting` on Shift+left drag and the default Transform Tool shortcut remains `Ctrl+T`. If those bindings are changed, Shift+drag or Transform will not match the bar. The Shift control is hold-only; it is not a toggle and it does not make the bar draggable.
+- **Tests and verification.** The Linux suite has 158 tests, adding Shift hold/release and temporary-lift behavior, Shift cleanup on disconnect, the Transform sequence, frame feature bit 2, keyboard key T, and Swift source/help checks. The Shift+drag behavior was verified in an isolated Krita 6.0.5 (X11 mouse path). The 0.15.0 test build passed GitHub Actions test run 52841328806 and build run 52841337372. The final iPad app is 0.15.0 build 27 for iPadOS 16 or later.
 
 ## Supported iPads and pens
 
@@ -37,7 +37,7 @@ curl -fsSL https://raw.githubusercontent.com/yomiplush/Linux-iPad-tablet-system/
 Pin the release version:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/yomiplush/Linux-iPad-tablet-system/main/bootstrap.sh | FOXPEN_REF=v0.14.0 bash
+curl -fsSL https://raw.githubusercontent.com/yomiplush/Linux-iPad-tablet-system/main/bootstrap.sh | FOXPEN_REF=v0.15.0 bash
 ```
 
 Install dependencies without asking:
@@ -69,15 +69,15 @@ Uninstall with `bash install.sh --uninstall`. Configuration under `~/.config/fox
 ### 2. Install on the iPad
 
 1. Install Apple's Swift Playgrounds. In the Files app, unzip the project, then open `FoxPen.swiftpm` in Swift Playgrounds. Rotate the iPad to landscape.
-2. Press the **Play button (▶)** to run full screen. **Do not use the App Preview on the right.** On iPadOS 27 the App Preview can stay black or stop at "Preview paused"; the Play button and full-screen mode work. If the screen shows `FoxPen 0.14.0` and `Waiting for USB`, the listener is running.
+2. Press the **Play button (▶)** to run full screen. **Do not use the App Preview on the right.** On iPadOS 27 the App Preview can stay black or stop at "Preview paused"; the Play button and full-screen mode work. If the screen shows `FoxPen 0.15.0` and `Waiting for USB`, the listener is running.
 3. If Swift Playgrounds cannot open the ZIP, or reports a build failure, use the unsigned IPA below instead.
 4. On the PC, the GUI opens when the iPad is connected. Press **Start**, then tap **Connect** once on the iPad. Never connect an iPad you do not trust; there is no encryption or mutual authentication.
 
 Downloads:
 
-- [Unsigned IPA](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/download/v0.14.0/FoxPen-0.14.0-unsigned.ipa)
+- [Unsigned IPA](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/download/v0.15.0/FoxPen-0.15.0-unsigned.ipa)
 - [Swift Playgrounds project ZIP](https://foxpen.yomiplush.dev/foxpen.zip)
-- [Linux AppImage](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/download/v0.14.0/FoxPen-USB-0.14.0-x86_64.AppImage)
+- [Linux AppImage](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/download/v0.15.0/FoxPen-USB-0.15.0-x86_64.AppImage)
 - Checksums (`.sha256`) are attached to the same release.
 
 The IPA is unsigned. Sign it with AltStore, SideStore, Sideloadly, or another sideloading tool using your Apple ID. Free Apple ID signatures expire after a period.
@@ -131,15 +131,15 @@ Package names were checked against the distributions' package lists. Ubuntu 24.0
 The AppImage is an installer that bundles FoxPen's install scripts. It is not an application running from FUSE. When started, it checks dependencies and installs into `~/.local/share/foxpen`, registering the desktop entry and user service.
 
 ```bash
-chmod +x FoxPen-USB-0.14.0-x86_64.AppImage
-./FoxPen-USB-0.14.0-x86_64.AppImage
+chmod +x FoxPen-USB-0.15.0-x86_64.AppImage
+./FoxPen-USB-0.15.0-x86_64.AppImage
 ```
 
-- `FOXPEN_INSTALL_DEPS=1 ./FoxPen-USB-0.14.0-x86_64.AppImage` installs missing packages without asking.
-- `./FoxPen-USB-0.14.0-x86_64.AppImage --check` checks dependencies only.
+- `FOXPEN_INSTALL_DEPS=1 ./FoxPen-USB-0.15.0-x86_64.AppImage` installs missing packages without asking.
+- `./FoxPen-USB-0.15.0-x86_64.AppImage --check` checks dependencies only.
 - `--print-deps` prints the install command for the detected distribution.
-- `FOXPEN_APPIMAGE_LAUNCH=1 ./FoxPen-USB-0.14.0-x86_64.AppImage` starts the GUI after installation.
-- Without FUSE: `APPIMAGE_EXTRACT_AND_RUN=1 ./FoxPen-USB-0.14.0-x86_64.AppImage`.
+- `FOXPEN_APPIMAGE_LAUNCH=1 ./FoxPen-USB-0.15.0-x86_64.AppImage` starts the GUI after installation.
+- Without FUSE: `APPIMAGE_EXTRACT_AND_RUN=1 ./FoxPen-USB-0.15.0-x86_64.AppImage`.
 - Only x86_64 AppImages are built.
 
 The AppImage is built from `scripts/build-appimage.sh` on the GitHub Actions Linux runner. To build it yourself, provide `appimagetool` and run:
@@ -212,7 +212,7 @@ With default settings, Apple Pencil draws and fingers control the display and se
 
 ## PC gesture mode (hold ▼)
 
-PC gesture mode forwards multi-finger contacts to the PC instead of applying them to the iPad display. It requires FoxPen 0.13.0 or later on both the PC and the iPad; update both sides to 0.14.0 for the Apple Pencil pointer-focus and hold-input fixes and the Krita bar. If the PC is older or its virtual touchscreen cannot be created, the iPad hides ▼ and local gestures continue to work.
+PC gesture mode forwards multi-finger contacts to the PC instead of applying them to the iPad display. It requires FoxPen 0.13.0 or later on both the PC and the iPad; update both sides to 0.15.0 for the current Krita controls and input fixes. If the PC is older or its virtual touchscreen cannot be created, the iPad hides ▼ and local gestures continue to work.
 
 When a forwarded touch sequence starts, the PC nudges a virtual mouse named `FoxPen USB Mouse` by one pixel and back. Krita 6.0.5 otherwise ignores canvas gestures when touch begins and its pointer focus is lost; the nudge makes the compositor send a pointer-enter event without clicking. The mouse is a workaround for that Krita behavior and is harmless with newer Krita versions that include the touch-focus fix.
 
@@ -237,13 +237,15 @@ If Krita does not react, confirm that **Settings → Configure Krita → Canvas 
 
 ## Krita action bar (PC FoxPen 0.14.0 or later)
 
-When the connected PC advertises Krita support, the iPad shows a second round bar with five buttons: **Eraser**, **Brush**, **Brush Palette**, **Smudge**, and **Liquify**. The bar is always visible while support is advertised (unlike ▼, it is not hold-only). Drag any of its buttons to move the bar; its normalized center is stored on the iPad and restored after launches. `Settings > Floating buttons > Reset Krita bar position` restores the default. The bar uses the floating button opacity. It is hidden when the PC is older than 0.14.0 or cannot create its virtual keyboard, touchscreen, or pointer-focus mouse.
+When the connected PC advertises Krita support, the iPad shows a second round bar. The original five action buttons are **Eraser**, **Brush**, **Brush Palette**, **Smudge**, and **Liquify**. With PC FoxPen 0.15.0 or later, the bar adds **Shift** first and **Transform** last, for seven controls in total. The bar is always visible while support is advertised (unlike ▼, it is not hold-only). Drag any action button except Shift to move the bar; its normalized center is stored on the iPad and restored after launches. `Settings > Floating buttons > Reset Krita bar position` restores the default. The bar uses the floating button opacity. It is hidden when the PC is older than 0.14.0 or cannot create its virtual keyboard, touchscreen, or pointer-focus mouse; Shift and Transform are hidden when the PC is older than 0.15.0 or does not advertise the extended controls.
 
+- **Shift (⇧)** is hold-only. While a finger holds it, the PC holds Left Shift on its virtual keyboard. Drag the Apple Pencil on the Krita canvas to change the primary setting (brush size with the Krita Default profile) through `Change Primary Setting`; release the button to release Shift. The Shift button does not move the bar. The PC temporarily lifts a held Shift for generated button actions, palette taps, and undo/redo, then restores it. Shift is released when the link ends.
 - **Eraser** selects the eraser preset in Ten Brushes slot 7.
 - **Brush** selects the brush preset in Ten Brushes slot 8.
 - **Brush Palette** opens Krita's Pop-up Palette (`Show Popup Widget`) at the last pen position. Before the first pen sample it uses the screen center. It is ignored while PC gesture mode is forwarding touches.
 - **Smudge** selects the Smudge (Color Smudge) preset in Ten Brushes slot 9.
 - **Liquify** activates `Transform Tool (Liquify Transform)`.
+- **Transform** activates Krita's Transform Tool for a layer or selection using the default `Ctrl+T` shortcut.
 
 Before each Ten Brushes selection, the PC selects the Freehand Brush tool and swaps foreground and background colors twice. Krita 6.0.5 leaves eraser mode active when only B is pressed; the double swap restores both colors and leaves eraser mode, so the assigned preset is used in paint mode. The palette uses a synthetic one-finger touch tap and the pointer-focus nudge. The buttons assume Krita's default B (Freehand Brush) and X (Swap Foreground and Background Colors) shortcuts and the default Ten Brushes Ctrl+Alt+7, Ctrl+Alt+8, and Ctrl+Alt+9 shortcuts.
 
@@ -256,9 +258,10 @@ The FoxPen installer does not change Krita. Configure Krita once:
 3. Open **Tools → Scripts → Ten Brushes** and assign an eraser preset to slot 7, a brush preset to slot 8, and a Smudge/Color Smudge preset to slot 9. Leave the default slot shortcuts. Uncheck **Activate previous brush preset when pressing the shortcut for the second time** so repeated button presses keep the assigned preset.
 4. Assign **Transform Tool (Liquify Transform)** to `Ctrl+Alt+Shift+L` in **Settings → Configure Krita → Keyboard Shortcuts**.
 5. Keep Krita's default **B** and **X** shortcuts. Confirm that **Show Popup Widget** has a one-finger touch binding in **Canvas Input Settings**. The Krita Default profile has it. If touch paints instead of opening the palette, set **General → Tools → Enable Touch Painting** to **Disabled**.
-6. Keep Krita in front with the canvas focused. For the palette, keep the PC pointer over the canvas.
+6. For Shift and Transform, keep the Krita Default input profile with **Change Primary Setting** on Shift+left drag in **Canvas Input Settings**, and keep **Transform Tool** assigned to `Ctrl+T` in **Keyboard Shortcuts**. Restore those defaults if you remapped them.
+7. Keep Krita in front with the canvas focused. For the palette, keep the PC pointer over the canvas.
 
-The reference PC uses `a) Eraser Circle` for slot 7, the last-used brush `m) RGBA 06 Rock` for slot 8, and the active Color Smudge preset `k) Blender Smear` for slot 9. `Smudge soft` is in the legacy `Krita_3_Default_Resources` bundle, which was disabled by default on the reference PC; `k) Blender Smear` is an active Color Smudge preset. Choose any active Smudge preset, or enable the legacy bundle if you specifically want `Smudge soft`.
+Choose any active eraser, brush, and Smudge (Color Smudge) preset. Presets from a disabled resource bundle do not appear in Ten Brushes.
 
 The Brush button always recalls slot 8 and does not restore an arbitrary last-used preset. Change the slots in Ten Brushes if the defaults do not match your workflow. The bar is not a Krita plugin: it sends the fixed keyboard sequences and palette tap described above.
 
@@ -342,8 +345,10 @@ Exit 0 is a normal stop, including Ctrl+C. Exit 1 is an argument or environment 
 - **Two-/three-finger taps do nothing.** Check that the iPad app and PC are 0.8.0 or later, that the video connection is established, and that the target application (for example Krita) is in front. Check that tap gestures are enabled in the iPad settings. Lift Apple Pencil; finger gestures are stopped while Apple Pencil is touching the screen. An older PC can disconnect on `K undo` / `K redo` lines.
 - **The ▼ button is missing.** Check that both sides are FoxPen 0.13.0 or later and that video is connected. The button appears after the PC advertises support in a video frame. If the PC cannot create its virtual touchscreen, the backend logs `Cannot create the virtual touchscreen. PC gesture mode is disabled` and continues without support; check python-evdev and `/dev/uinput`.
 - **The ▼ button does not move Krita.** Keep the target application in front and put the fingers on its canvas, not on a dialog or docker. Check that **Pan Canvas** uses **Three Finger Drag** and that the zoom gesture is two-finger in **Canvas Input Settings**. If touch paints instead of navigating, disable **Enable Touch Painting**. Release and replace fingers if ▼ was pressed or released while they were down.
-- **▼ works until you draw with Apple Pencil in Krita.** Update the PC to FoxPen 0.14.0 (0.13.2 first added this fix). It creates `FoxPen USB Mouse` and nudges it at each forwarded touch start so Krita gets a new pointer-enter event; a Krita restart is not required. If the PC log reports `Cannot create the virtual mouse`, check python-evdev and `/dev/uinput`.
+- **▼ works until you draw with Apple Pencil in Krita.** Update the PC to FoxPen 0.15.0 (0.13.2 first added this fix). It creates `FoxPen USB Mouse` and nudges it at each forwarded touch start so Krita gets a new pointer-enter event; a Krita restart is not required. If the PC log reports `Cannot create the virtual mouse`, check python-evdev and `/dev/uinput`.
 - **Local finger gestures stop while ▼ is held.** This is by design. Release ▼ to return to local zoom, rotation, pan, taps, and one-finger drawing.
+- **The Krita bar, Shift, or Transform is missing.** Check that both sides are FoxPen 0.14.0 or later and video is connected; the five original buttons need header bit 1. For Shift and Transform, update both sides to 0.15.0 and confirm the PC advertises bit 2. After upgrading the PC, press Stop and then Start in FoxPen USB so the new backend runs before reconnecting; Krita does not need to be restarted. If the PC log reports virtual-device creation errors, check python-evdev and `/dev/uinput`.
+- **Shift does not change the brush size, or Transform does nothing.** Hold Shift with a finger while dragging the Apple Pencil on Krita's canvas. Confirm that Krita is in front with the canvas focused, and that **Change Primary Setting** is still assigned to Shift+left drag and **Transform Tool** to `Ctrl+T`. The PC temporarily lifts a held Shift for generated button actions, palette taps, and undo/redo; the bar restores it afterward. Releasing Shift, ending the link, or pressing Stop releases the held key.
 - **Two-finger rotation does not work.** Check that the connection is established, that `Two-finger zoom, rotation, and pan` is on, and that the two fingers are more than 12 pt apart. Lift Apple Pencil. Rotation affects only the iPad display; the PC screen is unchanged.
 - **A two-finger tap rotates or zooms the display.** Keep finger movement below 8 pt and rotation below 4°. Those are the tap boundaries; crossing them is treated as a display gesture by design. The display is not changed while a tap is still possible.
 - **A generic stylus or finger cannot draw.** Check `Generic stylus > Draw with one finger`. Apple Pencil draws regardless of this setting. One-finger drawing starts after about 0.08 seconds; a late second finger can leave a short line.
@@ -364,13 +369,13 @@ Exit 0 is a normal stop, including Ctrl+C. Exit 1 is an argument or environment 
 - `foxpen-watch.service` opens the GUI on USB connection but does not connect. If launched from the watcher, missing Wayland / X11 session variables are filled from desktop processes. Xwayland's internal socket is not used.
 - `--fps` is an upper bound (default 60) derived from measured capture and ACK time. When work is slower than the target, frames are sent without waiting and the rate varies.
 - Pen input uses `P x y pressure contact`, one line per event, and writes to uinput with python-evdev. By default, display zoom, rotation, and pan affect only the iPad view; finger contacts are not sent as pen input. Two-/three-finger taps send `K undo` / `K redo`; the PC turns them into Ctrl+Z / Ctrl+Shift+Z with a virtual keyboard.
-- PC gesture mode uses a virtual touchscreen (`FoxPen USB Touchscreen`) on the PC. While ▼ is held, the iPad sends at most five normalized touch contacts and the PC lifts them when forwarding stops. Single-finger contacts and tap shortcuts are suppressed in this mode. The PC clears the touch capability when it cannot create the device. The video header's top byte carries the capability flags. PC gesture mode requires PC 0.13.0 or later (update both sides to 0.14.0; 0.13.2 added the pointer-focus fix) and an application that interprets touch gestures. At the start of each forwarded touch sequence, a virtual mouse (`FoxPen USB Mouse`) is moved one pixel and back to restore canvas pointer focus for Krita; it never clicks.
-- The Krita action bar uses feature bit 1 of the same header and the fixed input lines `A brush`, `A eraser`, `A palette`, `A smudge`, and `A liquify`; an unknown action stops the link with `packet`. The PC advertises Krita support only when its virtual keyboard, touchscreen, and pointer-focus mouse exist. Eraser, Brush, and Smudge send B, X, X followed by Ctrl+Alt+7/8/9; Liquify sends Ctrl+Alt+Shift+L; Brush Palette sends one synthetic one-finger touch at the last pen position and ignores it while T forwarding is active. The bar assumes Krita's Python/Qt bindings, Ten Brushes, slots 7-9, default B/X shortcuts, and the configured Liquify shortcut. It is not a general keyboard or mouse path and does not modify Krita.
+- PC gesture mode uses a virtual touchscreen (`FoxPen USB Touchscreen`) on the PC. While ▼ is held, the iPad sends at most five normalized touch contacts and the PC lifts them when forwarding stops. Single-finger contacts and tap shortcuts are suppressed in this mode. The PC clears the touch capability when it cannot create the device. The video header's top byte carries the capability flags. PC gesture mode requires PC 0.13.0 or later (update both sides to 0.15.0; 0.13.2 added the pointer-focus fix) and an application that interprets touch gestures. At the start of each forwarded touch sequence, a virtual mouse (`FoxPen USB Mouse`) is moved one pixel and back to restore canvas pointer focus for Krita; it never clicks.
+- The Krita action bar uses feature bit 1 of the same header and the fixed input lines `A brush`, `A eraser`, `A palette`, `A smudge`, and `A liquify`; an unknown action stops the link with `packet`. Feature bit 2 adds the hold-only Shift control (`A shift_down`, `A shift_up`) and `A transform`. Shift holds Left Shift on the virtual keyboard; the PC temporarily lifts it for generated actions and taps, and releases it on disconnect. The PC advertises Krita support only when its virtual keyboard, touchscreen, and pointer-focus mouse exist. Eraser, Brush, and Smudge send B, X, X followed by Ctrl+Alt+7/8/9; Liquify sends Ctrl+Alt+Shift+L; Transform sends Ctrl+T; Brush Palette sends one synthetic one-finger touch at the last pen position and ignores it while T forwarding is active. The bar assumes Krita's Python/Qt bindings, Ten Brushes, slots 7-9, default B/X shortcuts, the configured Liquify shortcut, Change Primary Setting on Shift+left drag, and the default Transform Tool shortcut. It is not a general keyboard or mouse path and does not modify Krita.
 - In one-finger drawing mode, a non-Apple-Pencil contact is held for about 80 ms. Movement during that time is recorded; if a second finger arrives, the pending drawing is discarded and the input becomes a two-finger gesture. If the second finger arrives after drawing begins, a short line can remain. Apple Pencil always sends immediately.
 - Palm rejection is supplemental. It does not replace iPadOS's palm rejection.
-- **Not supported:** Wi-Fi / LAN, extended display (a second output), PC-side output rotation, iPhone, iPadOS 15 or earlier, GNOME / KDE Plasma Wayland, AppImage on architectures other than x86_64, PC gesture control of applications that do not interpret touch gestures, multi-output PC gesture mapping, arbitrary keyboard or mouse control from the iPad, Krita plugin or API integration, and Krita installations without Python/Qt or Ten Brushes. Wi-Fi was prototyped in 0.5 and removed in 0.6 because its protocol was plaintext; it will not return until encryption and pairing are implemented.
+- **Not supported:** Wi-Fi / LAN, extended display (a second output), PC-side output rotation, iPhone, iPadOS 15 or earlier, GNOME / KDE Plasma Wayland, AppImage on architectures other than x86_64, PC gesture control of applications that do not interpret touch gestures, multi-output PC gesture mapping, arbitrary keyboard or mouse control from the iPad, Krita plugin or API integration, and the full five-action Krita bar without Python/Qt or Ten Brushes. Wi-Fi was prototyped in 0.5 and removed in 0.6 because its protocol was plaintext; it will not return until encryption and pairing are implemented.
 - The reference PC is a ThinkPad X13 Gen 1 (Ryzen 5 PRO 4650U, Radeon Vega, 1920×1080, niri output scale 1.25, logical 1536×864). Remove external monitors, save work, and close notifications and personal information before testing.
-- The 151-test Linux suite covers backend, UI, watcher, packaging, and regression checks, including the PC touch snapshot, virtual touchscreen, virtual mouse, pointer-focus paths, and the Krita action bar. iPadOS 16-specific device validation and full-model coverage are still incomplete. See [DESIGN.md](DESIGN.md) for the current device-check status.
+- The 158-test Linux suite covers backend, UI, watcher, packaging, and regression checks, including the PC touch snapshot, virtual touchscreen, virtual mouse, pointer-focus paths, and the Krita action bar with Shift and Transform. iPadOS 16-specific device validation and full-model coverage are still incomplete. See [DESIGN.md](DESIGN.md) for the current device-check status.
 
 ## Development and verification
 
@@ -378,6 +383,6 @@ Exit 0 is a normal stop, including Ctrl+C. Exit 1 is an argument or environment 
 - Linux backend, GUI, watcher, tests, and distribution scripts are in the repository root.
 - Design and verification plan: [DESIGN.md](DESIGN.md).
 - Build CI: GitHub Actions workflow `Release build (IPA / AppImage)`.
-- Release v0.14.0: [test run 52752786326](https://github.com/yomiplush/Linux-iPad-tablet-system/actions/runs/52752786326) passed all 151 tests on release commit d8bd032. [Tag build 52752788806](https://github.com/yomiplush/Linux-iPad-tablet-system/actions/runs/52752788806) built the IPA (0.14.0 build 26) and AppImage, and the [GitHub Release](https://github.com/yomiplush/Linux-iPad-tablet-system/releases/tag/v0.14.0) has the assets and SHA-256 files; the ThinkPad and website were updated. See [DESIGN.md](DESIGN.md) for verification details.
-- Tests: `python3 -B -m unittest -v` (151 tests).
+- Release v0.15.0: [test run 52841328806](https://github.com/yomiplush/Linux-iPad-tablet-system/actions/runs/52841328806) passed all 158 tests on feature commit 13efe8e. [Pre-release build 52841337372](https://github.com/yomiplush/Linux-iPad-tablet-system/actions/runs/52841337372) built the unsigned IPA (0.15.0 build 27) and AppImage. Final tag build and deployment verification are recorded in DESIGN.md.
+- Tests: `python3 -B -m unittest -v` (158 tests).
 - Headless GUI check: `python3 ~/.local/share/foxpen/foxpen_gui.py --self-test`.
