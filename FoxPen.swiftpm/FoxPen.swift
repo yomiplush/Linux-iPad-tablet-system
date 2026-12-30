@@ -5,9 +5,9 @@ import Darwin
 import Foundation
 import QuartzCore
 
-let foxPenVersion = "0.11.0"
+let foxPenVersion = "0.11.1"
 
-// FoxPen 0.11.0 — USB ミラー専用。
+// FoxPen 0.11.1 — USB ミラー専用。
 // iPadOS 16 以降の iPad 全機種を対象にする。
 // Wi-Fi と拡張（2 台目の出力）は 0.5 で試作し、0.6 で削除した。
 // 画面は SwiftUI で描き、ペン入力だけを透明な UIView で拾う。
@@ -67,6 +67,7 @@ struct FoxPenConfig: Equatable {
     var buttonOpacity: Double = 0.85
     var imageSmoothing: Bool = true
     var twoFingerTransform: Bool = true
+    var threeFingerPan: Bool = true
     var twoFingerUndo: Bool = true
     var threeFingerRedo: Bool = true
     var palmRejection: Bool = true
@@ -136,6 +137,7 @@ final class FoxPenSettings: ObservableObject {
         static let buttonOpacity = "foxpen.buttonOpacity"
         static let imageSmoothing = "foxpen.imageSmoothing"
         static let twoFingerTransform = "foxpen.pinchZoom"
+        static let threeFingerPan = "foxpen.threeFingerPan"
         static let twoFingerUndo = "foxpen.twoFingerUndo"
         static let threeFingerRedo = "foxpen.threeFingerRedo"
         static let palmRejection = "foxpen.palmRejection"
@@ -162,6 +164,8 @@ final class FoxPenSettings: ObservableObject {
                                                loaded.imageSmoothing)
         loaded.twoFingerTransform = Self.boolValue(defaults, Key.twoFingerTransform,
                                                    loaded.twoFingerTransform)
+        loaded.threeFingerPan = Self.boolValue(defaults, Key.threeFingerPan,
+                                               loaded.threeFingerPan)
         loaded.twoFingerUndo = Self.boolValue(defaults, Key.twoFingerUndo,
                                               loaded.twoFingerUndo)
         loaded.threeFingerRedo = Self.boolValue(defaults, Key.threeFingerRedo,
@@ -203,6 +207,7 @@ final class FoxPenSettings: ObservableObject {
         defaults.set(config.buttonOpacity, forKey: Key.buttonOpacity)
         defaults.set(config.imageSmoothing, forKey: Key.imageSmoothing)
         defaults.set(config.twoFingerTransform, forKey: Key.twoFingerTransform)
+        defaults.set(config.threeFingerPan, forKey: Key.threeFingerPan)
         defaults.set(config.twoFingerUndo, forKey: Key.twoFingerUndo)
         defaults.set(config.threeFingerRedo, forKey: Key.threeFingerRedo)
         defaults.set(config.palmRejection, forKey: Key.palmRejection)
@@ -564,7 +569,6 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var settings = FoxPenSettings()
     @State private var showSettings = false
-    @State private var buttonDrag = CGSize.zero
 
     var body: some View {
         GeometryReader { geo in
@@ -578,6 +582,7 @@ struct ContentView: View {
                         .scaleEffect(link.display.scale)
                         .rotationEffect(.radians(Double(link.display.rotation)))
                         .offset(link.display.pan)
+                        .allowsHitTesting(false)
                 } else if !link.awaitingAuth {
                     VStack(spacing: 14) {
                         Text("FoxPen \(foxPenVersion)")
@@ -592,9 +597,12 @@ struct ContentView: View {
                             .font(.system(size: 13))
                             .foregroundColor(.white.opacity(0.4))
                     }
+                    .allowsHitTesting(false)
                 }
                 PenLayer(link: link, settings: settings,
-                         interactionSerial: link.interactionSerial)
+                         interactionSerial: link.interactionSerial,
+                         onOpenSettings: { showSettings = true })
+                    .frame(width: geo.size.width, height: geo.size.height)
                 if link.awaitingAuth {
                     VStack(spacing: 18) {
                         Spacer()
@@ -619,10 +627,10 @@ struct ContentView: View {
                     }
                     .padding(24)
                 }
-                VStack {
-                    HStack {
-                        Spacer()
-                        if link.needsRetry {
+                if link.needsRetry {
+                    VStack {
+                        HStack {
+                            Spacer()
                             Button("再試行") { link.retryBind() }
                                 .font(.system(size: 12, weight: .semibold))
                                 .padding(.horizontal, 10)
@@ -631,32 +639,10 @@ struct ContentView: View {
                                 .foregroundColor(.white)
                                 .cornerRadius(8)
                         }
+                        Spacer()
                     }
-                    Spacer()
+                    .padding(12)
                 }
-                .padding(12)
-                FloatingSettingsButton(
-                    opacity: settings.config.buttonOpacity,
-                    onDrag: { buttonDrag = $0 },
-                    onDrop: { translation in
-                        let moved2 = translation.width * translation.width
-                            + translation.height * translation.height
-                        buttonDrag = .zero
-                        if moved2 < 64 {
-                            showSettings = true
-                        } else {
-                            var next = settings.config
-                            next.buttonX = min(0.93, max(0.07,
-                                next.buttonX + Double(translation.width / geo.size.width)))
-                            next.buttonY = min(0.93, max(0.07,
-                                next.buttonY + Double(translation.height / geo.size.height)))
-                            settings.config = next
-                        }
-                    }
-                )
-                .position(
-                    x: geo.size.width * CGFloat(settings.config.buttonX) + buttonDrag.width,
-                    y: geo.size.height * CGFloat(settings.config.buttonY) + buttonDrag.height)
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .clipped()
@@ -685,35 +671,6 @@ struct ContentView: View {
                 link.pause()
             }
         }
-    }
-}
-
-struct FloatingSettingsButton: View {
-    let opacity: Double
-    let onDrag: (CGSize) -> Void
-    let onDrop: (CGSize) -> Void
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .fill(Color.black.opacity(0.62))
-            Circle()
-                .stroke(Color.accentColor.opacity(0.9), lineWidth: 2)
-            Image(systemName: "gearshape.fill")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundColor(.white.opacity(0.92))
-        }
-        .frame(width: 54, height: 54)
-        .contentShape(Circle())
-        .opacity(opacity)
-        .shadow(color: Color.black.opacity(0.45), radius: 8, y: 2)
-        .gesture(
-            DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                .onChanged { value in onDrag(value.translation) }
-                .onEnded { value in onDrop(value.translation) }
-        )
-        .accessibilityLabel("FoxPen 設定")
-        .accessibilityHint("タップで設定を開く。ドラッグで移動")
     }
 }
 
@@ -988,12 +945,16 @@ struct FoxPenSettingsView: View {
                     }
                     .disabled(link.image == nil)
                     Toggle("2本指で拡大・回転・移動", isOn: $settings.config.twoFingerTransform)
+                    Toggle("3本指で移動（パン）", isOn: $settings.config.threeFingerPan)
                     Toggle("画像を滑らかに補間", isOn: $settings.config.imageSmoothing)
                     Button("表示をリセット") {
                         link.resetView()
                     }
                     .disabled(link.display.isIdentity)
                     Text("回転・拡大・移動は iPad の表示だけに反映され、PC の画面は変わりません。回転中もペンの座標は PC 側で同じ位置に戻して送ります。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Text("3本指を動かすと表示を移動します。動かさずに離すと、従来どおり3本指タップ（やり直し）になります。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -1191,20 +1152,24 @@ struct PenLayer: UIViewRepresentable {
     let link: FoxPenLink
     let settings: FoxPenSettings
     let interactionSerial: Int
+    let onOpenSettings: () -> Void
 
     func makeUIView(context: Context) -> PenView {
         let view = PenView()
         view.link = link
         view.settings = settings
         view.interactionSerial = interactionSerial
+        view.onOpenSettings = onOpenSettings
         view.backgroundColor = .clear
         view.isMultipleTouchEnabled = true
+        view.prepareForDisplay()
         return view
     }
 
     func updateUIView(_ view: PenView, context: Context) {
         view.link = link
         view.settings = settings
+        view.onOpenSettings = onOpenSettings
         if view.interactionSerial != interactionSerial {
             view.interactionSerial = interactionSerial
             view.resetInteractionState()
@@ -1213,13 +1178,135 @@ struct PenLayer: UIViewRepresentable {
     }
 }
 
+/// 設定ボタン。SwiftUI のジェスチャーで指のタッチを奪わないよう、
+/// 入力ビューの子として UIKit 側に置く。
+final class SettingsGearButton: UIView {
+    var onTap: (() -> Void)?
+    var onDrop: ((CGPoint) -> Void)?
+
+    private let gear = UIImageView()
+    private var trackingTouch: UITouch?
+    private var startCenter = CGPoint.zero
+    private var startPoint = CGPoint.zero
+    private var moved = false
+    private(set) var isTracking = false
+    private(set) var isDragging = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isMultipleTouchEnabled = false
+        backgroundColor = UIColor.black.withAlphaComponent(0.62)
+        layer.cornerRadius = min(frame.width, frame.height) / 2
+        layer.borderWidth = 2
+        layer.borderColor = UIColor.systemBlue.withAlphaComponent(0.9).cgColor
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.45
+        layer.shadowRadius = 8
+        layer.shadowOffset = CGSize(width: 0, height: 2)
+        gear.image = UIImage(systemName: "gearshape.fill",
+                             withConfiguration: UIImage.SymbolConfiguration(
+                                 pointSize: 22, weight: .semibold))
+        gear.tintColor = UIColor.white.withAlphaComponent(0.92)
+        gear.contentMode = .scaleAspectFit
+        gear.isUserInteractionEnabled = false
+        addSubview(gear)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityLabel = "FoxPen 設定"
+        accessibilityHint = "タップで設定を開く。ドラッグで移動"
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        gear.frame = bounds.insetBy(dx: 16, dy: 16)
+        layer.shadowPath = UIBezierPath(ovalIn: bounds).cgPath
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        let radius = min(bounds.width, bounds.height) / 2
+        guard radius > 0 else { return false }
+        let dx = point.x - bounds.midX
+        let dy = point.y - bounds.midY
+        return dx * dx + dy * dy <= radius * radius
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = touches.first(where: { $0.type == .direct }) else {
+            return
+        }
+        trackingTouch = touch
+        startCenter = center
+        if let parent = superview {
+            startPoint = touch.location(in: parent)
+        }
+        moved = false
+        isTracking = true
+        isDragging = false
+        transform = CGAffineTransform(scaleX: 0.94, y: 0.94)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = trackingTouch,
+              touches.contains(where: { $0 === touch }),
+              let parent = superview else { return }
+        let current = touch.location(in: parent)
+        let dx = current.x - startPoint.x
+        let dy = current.y - startPoint.y
+        if !moved, dx * dx + dy * dy > 9 {
+            moved = true
+            isDragging = true
+        }
+        if moved {
+            center = CGPoint(x: startCenter.x + dx, y: startCenter.y + dy)
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = trackingTouch,
+              touches.contains(where: { $0 === touch }) else { return }
+        let shouldTap = !moved
+        let dropCenter = center
+        finishTracking()
+        if shouldTap {
+            onTap?()
+        } else {
+            onDrop?(dropCenter)
+        }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        center = startCenter
+        finishTracking()
+    }
+
+    override func accessibilityActivate() -> Bool {
+        onTap?()
+        return true
+    }
+
+    private func finishTracking() {
+        trackingTouch = nil
+        isTracking = false
+        isDragging = false
+        transform = .identity
+    }
+}
+
 final class PenView: UIView {
     weak var link: FoxPenLink?
     var settings: FoxPenSettings?
     var interactionSerial = 0
+    var onOpenSettings: (() -> Void)?
 
     private var pen: UITouch?
     private var last = CGPoint.zero
+    private let settingsButton = SettingsGearButton(
+        frame: CGRect(x: 0, y: 0, width: 54, height: 54))
+    private var settingsButtonInstalled = false
 
     private var genericTouch: UITouch?
     private var genericLast = CGPoint.zero
@@ -1242,6 +1329,7 @@ final class PenView: UIView {
     private var transformStartMidpoint = CGPoint.zero
     private var transformStartAngle: CGFloat = 0
     private var transformCanRotate = false
+    private var transformFingerCount = 0
 
     /// 1本指描画を始めるまでの待ち時間。2本指操作との誤判定を減らす。
     private static let genericStartDelay = DispatchTimeInterval.milliseconds(80)
@@ -1250,15 +1338,49 @@ final class PenView: UIView {
         settings?.config ?? FoxPenConfig()
     }
 
+    func prepareForDisplay() {
+        guard !settingsButtonInstalled else { return }
+        settingsButtonInstalled = true
+        settingsButton.onTap = { [weak self] in self?.onOpenSettings?() }
+        settingsButton.onDrop = { [weak self] center in
+            self?.moveSettingsButton(to: center)
+        }
+        addSubview(settingsButton)
+        positionSettingsButton()
+    }
+
     /// 設定が変わったとき。1本指描画を切ったら進行中の指入力を終える。
     func settingsDidChange() {
+        positionSettingsButton()
         guard !config.genericStylus else { return }
         cancelGenericCandidate()
         endGenericTouch()
     }
 
+    private func positionSettingsButton() {
+        guard settingsButtonInstalled, !settingsButton.isTracking,
+              bounds.width > 0, bounds.height > 0 else { return }
+        let cfg = config
+        settingsButton.center = CGPoint(
+            x: bounds.width * CGFloat(cfg.buttonX),
+            y: bounds.height * CGFloat(cfg.buttonY))
+        settingsButton.alpha = CGFloat(cfg.buttonOpacity)
+    }
+
+    private func moveSettingsButton(to center: CGPoint) {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let x = min(0.93, max(0.07, Double(center.x / bounds.width)))
+        let y = min(0.93, max(0.07, Double(center.y / bounds.height)))
+        var next = config
+        next.buttonX = x
+        next.buttonY = y
+        settings?.config = next
+        positionSettingsButton()
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
+        positionSettingsButton()
         let size = bounds.size
         guard size.width > 0, size.height > 0 else { return }
         if link?.updateViewport(size) ?? false {
@@ -1267,6 +1389,7 @@ final class PenView: UIView {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        clearInactivePenIfNeeded()
         var startedPen = false
         if pen == nil,
            let touch = touches.first(where: { $0.type == .pencil }),
@@ -1277,13 +1400,14 @@ final class PenView: UIView {
             startedPen = true
             emit(touch)
         }
-        if startedPen, config.palmRejection {
+        if startedPen {
             cancelFingerGesture()
         }
         fingerBegan(touches)
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        clearInactivePenIfNeeded()
         if let touch = pen, touches.contains(touch) {
             for sample in event?.coalescedTouches(for: touch) ?? [touch] {
                 if pen == nil { break }
@@ -1294,6 +1418,7 @@ final class PenView: UIView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        clearInactivePenIfNeeded()
         if let touch = pen, touches.contains(touch) { lift() }
         if let touch = genericTouch, touches.contains(touch) { endGenericTouch() }
         if let touch = genericCandidate, touches.contains(touch) { cancelGenericCandidate() }
@@ -1301,6 +1426,7 @@ final class PenView: UIView {
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        clearInactivePenIfNeeded()
         if let touch = pen, touches.contains(touch) { lift() }
         if let touch = genericTouch, touches.contains(touch) { endGenericTouch() }
         if let touch = genericCandidate, touches.contains(touch) { cancelGenericCandidate() }
@@ -1316,26 +1442,56 @@ final class PenView: UIView {
         resetFingerTracking()
     }
 
+    /// Pencil の終了イベントを取りこぼしても、次の指入力で古い状態を残さない。
+    private func clearInactivePenIfNeeded() {
+        guard let current = pen else { return }
+        if current.phase == .ended || current.phase == .cancelled
+            || current.window == nil {
+            pen = nil
+            link?.sendLift(last)
+        }
+    }
+
     // MARK: 指とパーム
 
     private func fingerBegan(_ touches: Set<UITouch>) {
         let direct = touches.filter { $0.type == .direct }
         guard !direct.isEmpty else { return }
+        if pen != nil {
+            cancelFingerGesture()
+            return
+        }
         let cfg = config
-        var usable = direct
-        if cfg.palmRejection {
-            for touch in direct where isPalm(touch) {
-                palmTouches.insert(touch)
-            }
-            usable = direct.filter { !palmTouches.contains($0) }
-            // 手のひらは無視するだけで、指の操作は止めない。
-            // Apple Pencil が触れている間だけ、従来どおり指を止める。
-            if pen != nil {
-                cancelFingerGesture()
-                return
+        let all = uniqueTouches(fingers + Array(palmTouches) + direct)
+        let newPalms: Set<UITouch> = cfg.palmRejection
+            ? palmCandidates(for: all) : []
+        let lostFingers = fingers.filter { newPalms.contains($0) }
+        let rescued = palmTouches.filter { touch in
+            isActiveDirect(touch) && all.contains(where: { $0 === touch })
+                && !newPalms.contains(touch)
+        }
+        palmTouches = newPalms
+        if !lostFingers.isEmpty {
+            gestureMoved = true
+            for touch in lostFingers {
+                if genericCandidate === touch { cancelGenericCandidate() }
+                if genericTouch === touch { endGenericTouch() }
+                fingers.removeAll { $0 === touch }
+                fingerStarts.removeValue(forKey: touch)
             }
         }
-        guard !usable.isEmpty else { return }
+        let usable = uniqueTouches(rescued
+            + direct.filter { !newPalms.contains($0) })
+        guard !usable.isEmpty else {
+            if !lostFingers.isEmpty {
+                if fingers.isEmpty {
+                    finishFingers()
+                } else {
+                    prepareTransformForCurrentFingers()
+                }
+            }
+            return
+        }
 
         if fingers.isEmpty { startFingerSequence() }
         for touch in usable where !fingers.contains(where: { $0 === touch }) {
@@ -1349,13 +1505,7 @@ final class PenView: UIView {
             cancelGenericCandidate()
             endGenericTouch()
         }
-
-        if fingers.count >= 3 {
-            transformActive = false
-            transformBasisReady = false
-        } else if fingers.count == 2, maxFingers <= 2, !transformSuppressed {
-            beginTransform()
-        }
+        prepareTransformForCurrentFingers()
 
         if fingers.count == 1, maxFingers == 1, pen == nil,
            cfg.genericStylus, genericTouch == nil, genericCandidate == nil {
@@ -1367,40 +1517,84 @@ final class PenView: UIView {
         firstFingerAt = Date().timeIntervalSinceReferenceDate
         maxFingers = 0
         gestureMoved = false
-        transformActive = false
-        transformBasisReady = false
         transformSuppressed = pen != nil
+        invalidateTransformBasis()
     }
 
     private func beginTransform() {
-        guard fingers.count == 2, let link = link else { return }
-        let first = fingers[0].location(in: self)
-        let second = fingers[1].location(in: self)
-        transformStart = link.display
-        transformStartDistance = max(1, distance(first, second))
-        transformStartMidpoint = CGPoint(x: (first.x + second.x) / 2,
-                                         y: (first.y + second.y) / 2)
-        transformStartAngle = angle(first, second)
-        transformCanRotate = distance(first, second) > 12
-        transformBasisReady = true
+        invalidateTransformBasis()
+        guard pen == nil, !transformSuppressed,
+              let link = link, link.image != nil else { return }
+        if fingers.count == 2, config.twoFingerTransform {
+            let first = fingers[0].location(in: self)
+            let second = fingers[1].location(in: self)
+            let firstDistance = distance(first, second)
+            transformStart = link.display
+            transformStartDistance = max(1, firstDistance)
+            transformStartMidpoint = CGPoint(x: (first.x + second.x) / 2,
+                                             y: (first.y + second.y) / 2)
+            transformStartAngle = angle(first, second)
+            transformCanRotate = firstDistance > 12
+            transformFingerCount = 2
+            transformBasisReady = true
+        } else if fingers.count == 3, config.threeFingerPan,
+                  let center = centroid(of: fingers) {
+            transformStart = link.display
+            transformStartMidpoint = center
+            transformStartDistance = 1
+            transformStartAngle = 0
+            transformCanRotate = false
+            transformFingerCount = 3
+            transformBasisReady = true
+        }
+    }
+
+    private func prepareTransformForCurrentFingers() {
+        invalidateTransformBasis()
+        guard pen == nil, !transformSuppressed else { return }
+        if fingers.count == 2, config.twoFingerTransform {
+            beginTransform()
+        } else if fingers.count == 3, config.threeFingerPan {
+            beginTransform()
+        }
+    }
+
+    private func invalidateTransformBasis() {
+        transformActive = false
+        transformBasisReady = false
+        transformFingerCount = 0
+        transformCanRotate = false
+    }
+
+    private func centroid(of touches: [UITouch]) -> CGPoint? {
+        guard !touches.isEmpty else { return nil }
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        for touch in touches {
+            let point = touch.location(in: self)
+            x += point.x
+            y += point.y
+        }
+        return CGPoint(x: x / CGFloat(touches.count),
+                       y: y / CGFloat(touches.count))
     }
 
     private func fingerMoved(_ touches: Set<UITouch>) {
         let direct = touches.filter { $0.type == .direct }
         guard !direct.isEmpty, !fingers.isEmpty else { return }
+        if pen != nil {
+            cancelFingerGesture()
+            return
+        }
         let cfg = config
         if cfg.palmRejection {
-            for touch in fingers where isPalm(touch) {
-                palmTouches.insert(touch)
-            }
-            if pen != nil {
-                cancelFingerGesture()
-                return
-            }
-            let nowPalm = fingers.filter { palmTouches.contains($0) }
+            let active = uniqueTouches(fingers + Array(palmTouches) + direct)
+            let newPalms = palmCandidates(for: active)
+            let nowPalm = fingers.filter { newPalms.contains($0) }
             if !nowPalm.isEmpty {
                 gestureMoved = true
                 for touch in nowPalm {
+                    palmTouches.insert(touch)
                     if genericCandidate === touch { cancelGenericCandidate() }
                     if genericTouch === touch { endGenericTouch() }
                 }
@@ -1410,14 +1604,12 @@ final class PenView: UIView {
                 for touch in nowPalm {
                     fingerStarts.removeValue(forKey: touch)
                 }
-                if fingers.count < 2 {
-                    transformActive = false
-                    transformBasisReady = false
-                }
                 if fingers.isEmpty {
                     finishFingers()
                     return
                 }
+                maxFingers = max(maxFingers, fingers.count)
+                prepareTransformForCurrentFingers()
             }
         }
         if pen != nil { transformSuppressed = true }
@@ -1443,7 +1635,8 @@ final class PenView: UIView {
             let dy = current.y - start.y
             if dx * dx + dy * dy > 64 { gestureMoved = true }
         }
-        if fingers.count == 2, transformBasisReady {
+        var thresholdReached = false
+        if fingers.count == 2, transformBasisReady, transformFingerCount == 2 {
             let first = fingers[0].location(in: self)
             let second = fingers[1].location(in: self)
             let currentDistance = distance(first, second)
@@ -1455,19 +1648,47 @@ final class PenView: UIView {
                 - transformStartAngle)
             let rotated = transformCanRotate
                 && abs(delta) > DisplayTransform.rotationDeadzone
-            if spread || moved || rotated { gestureMoved = true }
+            thresholdReached = spread || moved || rotated
+        } else if fingers.count == 3, transformBasisReady,
+                  transformFingerCount == 3,
+                  let center = centroid(of: fingers) {
+            thresholdReached = distance(center, transformStartMidpoint) > 8
         }
-        guard cfg.twoFingerTransform, !transformSuppressed,
-              fingers.count == 2, maxFingers == 2, let link = link,
-              link.image != nil else {
-            if fingers.count != 2 { transformActive = false }
+        if thresholdReached { gestureMoved = true }
+
+        if fingers.count == 2 {
+            guard cfg.twoFingerTransform, !transformSuppressed,
+                  let link = link, link.image != nil else {
+                transformActive = false
+                return
+            }
+            guard transformBasisReady, transformFingerCount == 2 else { return }
+            if !transformActive {
+                guard thresholdReached else { return }
+                beginTransform()
+                transformActive = true
+                return
+            }
+            applyTransform(link)
+        } else if fingers.count == 3 {
+            guard cfg.threeFingerPan, !transformSuppressed,
+                  let link = link, link.image != nil else {
+                transformActive = false
+                return
+            }
+            guard transformBasisReady, transformFingerCount == 3,
+                  let center = centroid(of: fingers) else { return }
+            if !transformActive {
+                guard distance(center, transformStartMidpoint) > 8 else { return }
+                beginTransform()
+                transformActive = true
+                return
+            }
+            applyPan(link)
+        } else {
+            transformActive = false
             return
         }
-        if !transformActive {
-            guard gestureMoved else { return }
-            transformActive = true
-        }
-        applyTransform(link)
     }
 
     private func applyTransform(_ link: FoxPenLink) {
@@ -1491,6 +1712,53 @@ final class PenView: UIView {
         link.setDisplay(next)
     }
 
+    private func applyPan(_ link: FoxPenLink) {
+        guard fingers.count == 3, transformFingerCount == 3,
+              let center = centroid(of: fingers) else { return }
+        var next = transformStart
+        next.pan.width += center.x - transformStartMidpoint.x
+        next.pan.height += center.y - transformStartMidpoint.y
+        link.setDisplay(next)
+    }
+
+    private func uniqueTouches(_ touches: [UITouch]) -> [UITouch] {
+        var result: [UITouch] = []
+        result.reserveCapacity(touches.count)
+        for touch in touches where !result.contains(where: { $0 === touch }) {
+            result.append(touch)
+        }
+        return result
+    }
+
+    private func isActiveDirect(_ touch: UITouch) -> Bool {
+        guard touch.type == .direct else { return false }
+        switch touch.phase {
+        case .began, .moved, .stationary:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// 指と手のひらを、接触半径の絶対値と相対値で分類する。
+    /// 指の接触半径が設定値を超えていても、同じくらいの大きさの接触が
+    /// 複数あれば指として扱い、二本指・三本指の操作を止めない。
+    private func palmCandidates(for touches: [UITouch]) -> Set<UITouch> {
+        guard config.palmRejection else { return [] }
+        let active = uniqueTouches(touches).filter { isActiveDirect($0) }
+        guard !active.isEmpty else { return [] }
+        let limit = Double(config.palmRadius)
+        let radii = active.map { Double($0.majorRadius) }
+        let large = active.filter { Double($0.majorRadius) > limit }
+        guard !large.isEmpty, let smallest = radii.min() else { return [] }
+        if active.count == 1 { return Set(large) }
+        if large.count == active.count {
+            let cutoff = max(limit, smallest * 1.35)
+            return Set(active.filter { Double($0.majorRadius) > cutoff })
+        }
+        return Set(large)
+    }
+
     private func fingerEnded(_ touches: Set<UITouch>) {
         let direct = touches.filter { $0.type == .direct }
         guard !direct.isEmpty else { return }
@@ -1503,11 +1771,13 @@ final class PenView: UIView {
                 fingerStarts.removeValue(forKey: touch)
             }
         }
-        if fingers.count < 2 {
-            transformActive = false
-            transformBasisReady = false
+        if removedFinger {
+            if fingers.isEmpty {
+                finishFingers()
+            } else {
+                prepareTransformForCurrentFingers()
+            }
         }
-        if removedFinger, fingers.isEmpty { finishFingers() }
     }
 
     private func fingerCancelled(_ touches: Set<UITouch>) {
@@ -1519,10 +1789,7 @@ final class PenView: UIView {
             fingerStarts.removeValue(forKey: touch)
         }
         gestureMoved = true
-        if fingers.count < 2 {
-            transformActive = false
-            transformBasisReady = false
-        }
+        invalidateTransformBasis()
         if fingers.isEmpty { resetFingerTracking() }
     }
 
@@ -1531,17 +1798,18 @@ final class PenView: UIView {
         endGenericTouch()
         fingers.removeAll()
         fingerStarts.removeAll()
+        palmTouches.removeAll()
         firstFingerAt = 0
         maxFingers = 0
         gestureMoved = true
-        transformActive = false
-        transformBasisReady = false
+        transformSuppressed = pen != nil
+        invalidateTransformBasis()
     }
 
     private func finishFingers() {
         let cfg = config
         let elapsed = Date().timeIntervalSinceReferenceDate - firstFingerAt
-        let suppressed = cfg.palmRejection && pen != nil
+        let suppressed = pen != nil
         if !suppressed, !gestureMoved, elapsed < 0.7 {
             if maxFingers == 2, cfg.twoFingerUndo {
                 link?.sendUndo()
@@ -1560,13 +1828,8 @@ final class PenView: UIView {
         firstFingerAt = 0
         maxFingers = 0
         gestureMoved = false
-        transformActive = false
-        transformBasisReady = false
         transformSuppressed = false
-    }
-
-    private func isPalm(_ touch: UITouch) -> Bool {
-        touch.type == .direct && Double(touch.majorRadius) > config.palmRadius
+        invalidateTransformBasis()
     }
 
     // MARK: 汎用スタイラス（1本指描画）
