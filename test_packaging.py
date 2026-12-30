@@ -150,6 +150,22 @@ class IpadCompatibilityTests(unittest.TestCase):
         self.assertNotIn('!cfg.genericStylus && !palmTouches.isEmpty', source)
         self.assertNotIn('} else if !palmTouches.isEmpty {', source)
 
+    def test_finger_input_is_not_behind_a_swiftui_gesture(self):
+        """Direct touches must reach PenView instead of a SwiftUI drag gesture."""
+        source = (ROOT / 'FoxPen.swiftpm/FoxPen.swift').read_text(encoding='utf-8')
+        self.assertNotIn('DragGesture', source)
+        self.assertIn('final class SettingsGearButton: UIView', source)
+        self.assertIn(
+            '.frame(width: geo.size.width, height: geo.size.height)', source)
+
+    def test_pen_state_recovery_and_three_finger_pan(self):
+        """Stale Pencil state must clear and three-finger pan must be implemented."""
+        source = (ROOT / 'FoxPen.swiftpm/FoxPen.swift').read_text(encoding='utf-8')
+        self.assertIn('clearInactivePenIfNeeded()', source)
+        self.assertIn('var threeFingerPan: Bool = true', source)
+        self.assertIn('private func applyPan(_ link: FoxPenLink)', source)
+        self.assertNotIn('fingers.count == 2, maxFingers == 2', source)
+
 
 if __name__ == '__main__':
     unittest.main()

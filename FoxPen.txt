@@ -5,9 +5,9 @@ import Darwin
 import Foundation
 import QuartzCore
 
-let foxPenVersion = "0.11.1"
+let foxPenVersion = "0.11.2"
 
-// FoxPen 0.11.1 — USB ミラー専用。
+// FoxPen 0.11.2 — USB ミラー専用。
 // iPadOS 16 以降の iPad 全機種を対象にする。
 // Wi-Fi と拡張（2 台目の出力）は 0.5 で試作し、0.6 で削除した。
 // 画面は SwiftUI で描き、ペン入力だけを透明な UIView で拾う。
@@ -360,7 +360,7 @@ final class PressureCalibration: ObservableObject {
 struct DisplayTransform: Equatable {
     static let minScale: CGFloat = 1
     static let maxScale: CGFloat = 5
-    static let rotationDeadzone: CGFloat = 0.03
+    static let rotationDeadzone: CGFloat = 0.01
 
     var scale: CGFloat = 1
     var rotation: CGFloat = 0
@@ -1333,6 +1333,8 @@ final class PenView: UIView {
 
     /// 1本指描画を始めるまでの待ち時間。2本指操作との誤判定を減らす。
     private static let genericStartDelay = DispatchTimeInterval.milliseconds(80)
+    /// 二本指・三本指の表示操作を始めるまでの小さな遊び（pt）。
+    private static let transformMotionSlop: CGFloat = 3
 
     private var config: FoxPenConfig {
         settings?.config ?? FoxPenConfig()
@@ -1463,35 +1465,30 @@ final class PenView: UIView {
         }
         let cfg = config
         let all = uniqueTouches(fingers + Array(palmTouches) + direct)
-        let newPalms: Set<UITouch> = cfg.palmRejection
-            ? palmCandidates(for: all) : []
-        let lostFingers = fingers.filter { newPalms.contains($0) }
-        let rescued = palmTouches.filter { touch in
-            isActiveDirect(touch) && all.contains(where: { $0 === touch })
-                && !newPalms.contains(touch)
-        }
-        palmTouches = newPalms
-        if !lostFingers.isEmpty {
-            gestureMoved = true
-            for touch in lostFingers {
-                if genericCandidate === touch { cancelGenericCandidate() }
-                if genericTouch === touch { endGenericTouch() }
-                fingers.removeAll { $0 === touch }
-                fingerStarts.removeValue(forKey: touch)
+        var newPalms: Set<UITouch> = []
+        var rescued: [UITouch] = []
+        if cfg.palmRejection {
+            let classified = palmCandidates(for: all)
+            newPalms = Set(direct.filter { classified.contains($0) })
+            for touch in newPalms {
+                palmTouches.insert(touch)
+            }
+            // すでに指として扱っている接触は、ジェスチャーの途中で
+            // 手のひらへ変わらない。最初の指が判定で残った場合だけ救済する。
+            if fingers.isEmpty {
+                rescued = palmTouches.filter { touch in
+                    isActiveDirect(touch)
+                        && all.contains(where: { $0 === touch })
+                        && !classified.contains(touch)
+                }
+                for touch in rescued {
+                    palmTouches.remove(touch)
+                }
             }
         }
         let usable = uniqueTouches(rescued
             + direct.filter { !newPalms.contains($0) })
-        guard !usable.isEmpty else {
-            if !lostFingers.isEmpty {
-                if fingers.isEmpty {
-                    finishFingers()
-                } else {
-                    prepareTransformForCurrentFingers()
-                }
-            }
-            return
-        }
+        guard !usable.isEmpty else { return }
 
         if fingers.isEmpty { startFingerSequence() }
         for touch in usable where !fingers.contains(where: { $0 === touch }) {
@@ -1587,32 +1584,6 @@ final class PenView: UIView {
             return
         }
         let cfg = config
-        if cfg.palmRejection {
-            let active = uniqueTouches(fingers + Array(palmTouches) + direct)
-            let newPalms = palmCandidates(for: active)
-            let nowPalm = fingers.filter { newPalms.contains($0) }
-            if !nowPalm.isEmpty {
-                gestureMoved = true
-                for touch in nowPalm {
-                    palmTouches.insert(touch)
-                    if genericCandidate === touch { cancelGenericCandidate() }
-                    if genericTouch === touch { endGenericTouch() }
-                }
-                fingers.removeAll { touch in
-                    nowPalm.contains { $0 === touch }
-                }
-                for touch in nowPalm {
-                    fingerStarts.removeValue(forKey: touch)
-                }
-                if fingers.isEmpty {
-                    finishFingers()
-                    return
-                }
-                maxFingers = max(maxFingers, fingers.count)
-                prepareTransformForCurrentFingers()
-            }
-        }
-        if pen != nil { transformSuppressed = true }
 
         if let candidate = genericCandidate,
            let touch = direct.first(where: { $0 === candidate }) {
@@ -1642,8 +1613,10 @@ final class PenView: UIView {
             let currentDistance = distance(first, second)
             let currentMidpoint = CGPoint(x: (first.x + second.x) / 2,
                                           y: (first.y + second.y) / 2)
-            let spread = abs(currentDistance - transformStartDistance) > 8
-            let moved = distance(currentMidpoint, transformStartMidpoint) > 8
+            let spread = abs(currentDistance - transformStartDistance)
+                > Self.transformMotionSlop
+            let moved = distance(currentMidpoint, transformStartMidpoint)
+                > Self.transformMotionSlop
             let delta = DisplayTransform.normalizedAngle(angle(first, second)
                 - transformStartAngle)
             let rotated = transformCanRotate
@@ -1652,7 +1625,8 @@ final class PenView: UIView {
         } else if fingers.count == 3, transformBasisReady,
                   transformFingerCount == 3,
                   let center = centroid(of: fingers) {
-            thresholdReached = distance(center, transformStartMidpoint) > 8
+            thresholdReached = distance(center, transformStartMidpoint)
+                > Self.transformMotionSlop
         }
         if thresholdReached { gestureMoved = true }
 
@@ -1665,9 +1639,7 @@ final class PenView: UIView {
             guard transformBasisReady, transformFingerCount == 2 else { return }
             if !transformActive {
                 guard thresholdReached else { return }
-                beginTransform()
                 transformActive = true
-                return
             }
             applyTransform(link)
         } else if fingers.count == 3 {
@@ -1679,10 +1651,9 @@ final class PenView: UIView {
             guard transformBasisReady, transformFingerCount == 3,
                   let center = centroid(of: fingers) else { return }
             if !transformActive {
-                guard distance(center, transformStartMidpoint) > 8 else { return }
-                beginTransform()
+                guard distance(center, transformStartMidpoint)
+                    > Self.transformMotionSlop else { return }
                 transformActive = true
-                return
             }
             applyPan(link)
         } else {
