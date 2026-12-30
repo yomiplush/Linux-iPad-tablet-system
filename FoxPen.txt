@@ -1797,8 +1797,8 @@ final class PenView: UIView {
         let cfg = config
         let elapsed = Date().timeIntervalSinceReferenceDate - firstFingerAt
         let suppressed = pen != nil
-        let isTap = !suppressed, !gestureMoved, elapsed < 0.7,
-            maxFingers == 2 || maxFingers == 3
+        let isTap = !suppressed && !gestureMoved && elapsed < 0.7
+            && (maxFingers == 2 || maxFingers == 3)
         if isTap {
             // タップの間だけ少し表示が動いていた場合も、元の画角へ戻す。
             link?.setDisplay(sequenceStartDisplay)
