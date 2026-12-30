@@ -5,9 +5,9 @@ import Darwin
 import Foundation
 import QuartzCore
 
-let foxPenVersion = "0.11.2"
+let foxPenVersion = "0.11.3"
 
-// FoxPen 0.11.2 — USB ミラー専用。
+// FoxPen 0.11.3 — USB ミラー専用。
 // iPadOS 16 以降の iPad 全機種を対象にする。
 // Wi-Fi と拡張（2 台目の出力）は 0.5 で試作し、0.6 で削除した。
 // 画面は SwiftUI で描き、ペン入力だけを透明な UIView で拾う。
@@ -360,7 +360,7 @@ final class PressureCalibration: ObservableObject {
 struct DisplayTransform: Equatable {
     static let minScale: CGFloat = 1
     static let maxScale: CGFloat = 5
-    static let rotationDeadzone: CGFloat = 0.01
+    static let rotationDeadzone: CGFloat = 0.02
 
     var scale: CGFloat = 1
     var rotation: CGFloat = 0
@@ -1041,6 +1041,9 @@ struct FoxPenSettingsView: View {
                     Text("タップは PC の仮想キーボードでショートカットを送ります。PC 側も FoxPen 0.8.0 以降にし、Krita など入力先のウィンドウを前面にしてください。古い PC のままならタップ操作をオフにします。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                    Text("タップは小さな指の動きを許容し、表示を動かさずに元に戻す／やり直しを優先します。タップ中に少し表示が動いても、指を離した時点で元の画角へ戻します。拡大・回転・移動は、タップと判定されない程度に指を動かすと実行されます。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section("汎用スタイラス") {
@@ -1330,11 +1333,15 @@ final class PenView: UIView {
     private var transformStartAngle: CGFloat = 0
     private var transformCanRotate = false
     private var transformFingerCount = 0
+    private var sequenceStartDisplay = DisplayTransform()
 
     /// 1本指描画を始めるまでの待ち時間。2本指操作との誤判定を減らす。
     private static let genericStartDelay = DispatchTimeInterval.milliseconds(80)
     /// 二本指・三本指の表示操作を始めるまでの小さな遊び（pt）。
-    private static let transformMotionSlop: CGFloat = 3
+    private static let transformMotionSlop: CGFloat = 5
+    /// タップと判断する許容範囲。これを超えて動かしたら表示操作を優先する。
+    private static let tapDistanceSlop: CGFloat = 8
+    private static let tapRotationSlop: CGFloat = 0.07
 
     private var config: FoxPenConfig {
         settings?.config ?? FoxPenConfig()
@@ -1512,6 +1519,7 @@ final class PenView: UIView {
 
     private func startFingerSequence() {
         firstFingerAt = Date().timeIntervalSinceReferenceDate
+        sequenceStartDisplay = link?.display ?? DisplayTransform()
         maxFingers = 0
         gestureMoved = false
         transformSuppressed = pen != nil
@@ -1604,7 +1612,10 @@ final class PenView: UIView {
             let current = touch.location(in: self)
             let dx = current.x - start.x
             let dy = current.y - start.y
-            if dx * dx + dy * dy > 64 { gestureMoved = true }
+            if dx * dx + dy * dy
+                > Self.tapDistanceSlop * Self.tapDistanceSlop {
+                gestureMoved = true
+            }
         }
         var thresholdReached = false
         if fingers.count == 2, transformBasisReady, transformFingerCount == 2 {
@@ -1613,22 +1624,27 @@ final class PenView: UIView {
             let currentDistance = distance(first, second)
             let currentMidpoint = CGPoint(x: (first.x + second.x) / 2,
                                           y: (first.y + second.y) / 2)
-            let spread = abs(currentDistance - transformStartDistance)
-                > Self.transformMotionSlop
-            let moved = distance(currentMidpoint, transformStartMidpoint)
-                > Self.transformMotionSlop
+            let spreadDelta = abs(currentDistance - transformStartDistance)
+            let midpointDelta = distance(currentMidpoint, transformStartMidpoint)
+            let spread = spreadDelta > Self.transformMotionSlop
+            let moved = midpointDelta > Self.transformMotionSlop
             let delta = DisplayTransform.normalizedAngle(angle(first, second)
                 - transformStartAngle)
             let rotated = transformCanRotate
                 && abs(delta) > DisplayTransform.rotationDeadzone
             thresholdReached = spread || moved || rotated
+            if spreadDelta > Self.tapDistanceSlop
+                || midpointDelta > Self.tapDistanceSlop
+                || (transformCanRotate && abs(delta) > Self.tapRotationSlop) {
+                gestureMoved = true
+            }
         } else if fingers.count == 3, transformBasisReady,
                   transformFingerCount == 3,
                   let center = centroid(of: fingers) {
-            thresholdReached = distance(center, transformStartMidpoint)
-                > Self.transformMotionSlop
+            let moved = distance(center, transformStartMidpoint)
+            thresholdReached = moved > Self.transformMotionSlop
+            if moved > Self.tapDistanceSlop { gestureMoved = true }
         }
-        if thresholdReached { gestureMoved = true }
 
         if fingers.count == 2 {
             guard cfg.twoFingerTransform, !transformSuppressed,
@@ -1781,7 +1797,11 @@ final class PenView: UIView {
         let cfg = config
         let elapsed = Date().timeIntervalSinceReferenceDate - firstFingerAt
         let suppressed = pen != nil
-        if !suppressed, !gestureMoved, elapsed < 0.7 {
+        let isTap = !suppressed, !gestureMoved, elapsed < 0.7,
+            maxFingers == 2 || maxFingers == 3
+        if isTap {
+            // タップの間だけ少し表示が動いていた場合も、元の画角へ戻す。
+            link?.setDisplay(sequenceStartDisplay)
             if maxFingers == 2, cfg.twoFingerUndo {
                 link?.sendUndo()
             } else if maxFingers == 3, cfg.threeFingerRedo {
@@ -1800,6 +1820,7 @@ final class PenView: UIView {
         maxFingers = 0
         gestureMoved = false
         transformSuppressed = false
+        sequenceStartDisplay = DisplayTransform()
         invalidateTransformBasis()
     }
 
