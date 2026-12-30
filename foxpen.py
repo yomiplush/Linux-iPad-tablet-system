@@ -419,14 +419,31 @@ def touch_snapshot(line):
 
 
 def emit(ui, data):
-    """Send one group of events synchronously."""
+    """Send one group of events synchronously.
+
+    A pen lift releases the tip while the tool is still in proximity, then
+    removes the tool from proximity in a separate frame. Krita can otherwise
+    keep its pen-in-proximity state and ignore later touch gestures until it
+    is restarted.
+    """
     from evdev import ecodes as e
     x, y, p, down = data
-    ui.write(e.EV_KEY, e.BTN_TOUCH, down)
-    ui.write(e.EV_KEY, e.BTN_TOOL_PEN, down)
+    if down:
+        ui.write(e.EV_KEY, e.BTN_TOUCH, 1)
+        ui.write(e.EV_KEY, e.BTN_TOOL_PEN, 1)
+        ui.write(e.EV_ABS, e.ABS_X, x)
+        ui.write(e.EV_ABS, e.ABS_Y, y)
+        ui.write(e.EV_ABS, e.ABS_PRESSURE, p)
+        ui.syn()
+        return
+
+    ui.write(e.EV_KEY, e.BTN_TOUCH, 0)
     ui.write(e.EV_ABS, e.ABS_X, x)
     ui.write(e.EV_ABS, e.ABS_Y, y)
-    ui.write(e.EV_ABS, e.ABS_PRESSURE, p)
+    ui.write(e.EV_ABS, e.ABS_PRESSURE, 0)
+    ui.syn()
+
+    ui.write(e.EV_KEY, e.BTN_TOOL_PEN, 0)
     ui.syn()
 
 

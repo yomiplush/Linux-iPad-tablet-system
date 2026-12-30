@@ -20,6 +20,10 @@ TOUCH_CODES = types.SimpleNamespace(
     ABS_MT_TOUCH_MAJOR=48, ABS_MT_POSITION_X=53, ABS_MT_POSITION_Y=54,
     BUS_USB=3, INPUT_PROP_DIRECT=1)
 
+PEN_CODES = types.SimpleNamespace(
+    EV_KEY=1, EV_ABS=3, BTN_TOUCH=330, BTN_TOOL_PEN=320,
+    ABS_X=0, ABS_Y=1, ABS_PRESSURE=24)
+
 
 class FakeTouchUI:
     def __init__(self):
@@ -35,6 +39,19 @@ class FakeTouchUI:
 
     def close(self):
         self.closed = True
+
+
+class FakeFrameUI:
+    def __init__(self):
+        self.frames = []
+        self.current = []
+
+    def write(self, kind, code, value):
+        self.current.append((kind, code, value))
+
+    def syn(self):
+        self.frames.append(self.current)
+        self.current = []
 
 
 class FakeGestureDevice:
@@ -212,6 +229,26 @@ class TouchscreenTests(unittest.TestCase):
         for code in (TOUCH_CODES.ABS_MT_SLOT, TOUCH_CODES.ABS_MT_TRACKING_ID,
                      TOUCH_CODES.ABS_MT_POSITION_X, TOUCH_CODES.ABS_MT_POSITION_Y):
             self.assertIn(code, axes)
+
+
+class EmitTests(unittest.TestCase):
+    def test_pen_lift_releases_tip_before_leaving_proximity(self):
+        fake = types.ModuleType('evdev')
+        fake.ecodes = PEN_CODES
+        ui = FakeFrameUI()
+
+        with patch.dict(sys.modules, {'evdev': fake}):
+            f.emit(ui, (100, 200, 2000, 1))
+            ui.frames.clear()
+            f.emit(ui, (110, 210, 0, 0))
+
+        self.assertEqual(len(ui.frames), 2,
+                         'Lift must release the tip and leave proximity in separate frames')
+        release, leave = ui.frames
+        self.assertIn((PEN_CODES.EV_KEY, PEN_CODES.BTN_TOUCH, 0), release)
+        self.assertIn((PEN_CODES.EV_ABS, PEN_CODES.ABS_PRESSURE, 0), release)
+        self.assertNotIn((PEN_CODES.EV_KEY, PEN_CODES.BTN_TOOL_PEN, 0), release)
+        self.assertEqual(leave, [(PEN_CODES.EV_KEY, PEN_CODES.BTN_TOOL_PEN, 0)])
 
 
 class LinkTests(unittest.TestCase):
