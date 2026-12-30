@@ -34,6 +34,8 @@ PROBE_WAIT = 0.5
 RETRY_WAIT = 1.0
 CAPTURE_RETRIES = 2
 CAPTURE_RETRY_WAIT = 0.15
+POINTER_NUDGE_DELAY = 0.02
+POINTER_RESTORE_DELAY = 0.005
 RETRY_REASONS = frozenset({'eof', 'peer', 'ack', 'write'})
 EXIT_ENV = 1
 EXIT_LINK = 2
@@ -257,6 +259,16 @@ def keyboard():
         name='FoxPen USB Keyboard', bustype=e.BUS_USB)
 
 
+def mouse():
+    """Create the virtual mouse used to restore pointer focus for PC gestures."""
+    from evdev import UInput, ecodes as e
+
+    return UInput(
+        {e.EV_KEY: [e.BTN_LEFT],
+         e.EV_REL: [e.REL_X, e.REL_Y]},
+        name='FoxPen USB Mouse', bustype=e.BUS_USB)
+
+
 def touchscreen():
     """Create the virtual touchscreen used for PC-side gesture passthrough."""
     from evdev import AbsInfo, UInput, ecodes as e
@@ -337,6 +349,51 @@ class VirtualTouchscreen:
             self.clear()
         finally:
             self.ui.close()
+
+
+class PointerNudger:
+    """Restore pointer focus when a forwarded touch gesture begins.
+
+    Krita 6.0.5 suppresses all canvas actions while the mouse pointer is
+    outside the canvas. The compositor can drop pointer focus when touch input
+    begins, which leaves pinch and pan gestures inactive after using a pen.
+    A one-pixel pointer move makes the compositor send a new enter event; the
+    reverse move restores the cursor position. The delay lets the compositor
+    process the touch down before the pointer move.
+    """
+
+    def __init__(self, ui, events=None, delay=POINTER_NUDGE_DELAY,
+                 restore_delay=POINTER_RESTORE_DELAY):
+        self.ui = ui
+        self.events = events
+        self.delay = delay
+        self.restore_delay = restore_delay
+        self.lock = threading.Lock()
+
+    def _codes(self):
+        if self.events is None:
+            from evdev import ecodes
+            self.events = ecodes
+        return self.events
+
+    def schedule(self):
+        timer = threading.Timer(self.delay, self.nudge)
+        timer.daemon = True
+        timer.start()
+
+    def nudge(self):
+        e = self._codes()
+        with self.lock:
+            try:
+                self.ui.write(e.EV_REL, e.REL_X, 1)
+                self.ui.write(e.EV_REL, e.REL_Y, 1)
+                self.ui.syn()
+                time.sleep(self.restore_delay)
+                self.ui.write(e.EV_REL, e.REL_X, -1)
+                self.ui.write(e.EV_REL, e.REL_Y, -1)
+                self.ui.syn()
+            except OSError as exc:
+                print(f'Virtual mouse input failed: {exc}', file=sys.stderr)
 
 
 SHORTCUTS = {
@@ -422,9 +479,7 @@ def emit(ui, data):
     """Send one group of events synchronously.
 
     A pen lift releases the tip while the tool is still in proximity, then
-    removes the tool from proximity in a separate frame. Krita can otherwise
-    keep its pen-in-proximity state and ignore later touch gestures until it
-    is restarted.
+    removes the tool from proximity in a separate frame.
     """
     from evdev import ecodes as e
     x, y, p, down = data
@@ -572,7 +627,7 @@ class Link:
     """
 
     def __init__(self, stream, ui, gamma, on_ack=None, screen=None, keyboard=None,
-                 touchscreen=None):
+                 touchscreen=None, on_touch_start=None):
         self.stream = stream
         self.ui = ui
         self.gamma = gamma
@@ -580,6 +635,8 @@ class Link:
         self.on_ack = on_ack
         self.keyboard = keyboard
         self.touchscreen = touchscreen
+        self.on_touch_start = on_touch_start
+        self.touch_active = False
         self.frame_flags = FRAME_FLAG_TOUCH if touchscreen is not None else 0
         self.ready = threading.Event()
         self.stop = threading.Event()
@@ -633,6 +690,11 @@ class Link:
                             self.touchscreen.update(contacts)
                         except OSError as exc:
                             print(f'Virtual touchscreen input failed: {exc}', file=sys.stderr)
+                        else:
+                            if (contacts and not self.touch_active
+                                    and self.on_touch_start is not None):
+                                self.on_touch_start()
+                    self.touch_active = bool(contacts)
                     continue
                 point = sample(line, self.gamma, self.screen)
                 self.last = point[:2]
@@ -1111,6 +1173,7 @@ def run(argv=None):
     ports = [args.port + offset for offset in range(SCAN_PORTS)]
     reason = 'user'
     last_wait = None
+    pointer = None
 
     def note_wait(kind, message):
         nonlocal last_wait
@@ -1144,6 +1207,14 @@ def run(argv=None):
                 touch_ui = None
                 print(f'Cannot create the virtual touchscreen. PC gesture mode is disabled: {exc}',
                       file=sys.stderr)
+            if touch_ui is not None:
+                try:
+                    mouse_ui = mouse()
+                    stack.callback(mouse_ui.close)
+                    pointer = PointerNudger(mouse_ui)
+                except (ImportError, OSError) as exc:
+                    print(f'Cannot create the virtual mouse. Canvas gestures may stop after using Apple Pencil in Krita: {exc}',
+                          file=sys.stderr)
         while True:
             try:
                 udid = usb_udid()
@@ -1176,7 +1247,8 @@ def run(argv=None):
                             item['channel'].close()
                     channel = candidate['channel']
                     link = Link(channel.reader, ui, args.gamma, screen=chosen,
-                                keyboard=keyboard_ui, touchscreen=touch_ui).start()
+                                keyboard=keyboard_ui, touchscreen=touch_ui,
+                                on_touch_start=pointer.schedule if pointer is not None else None).start()
                     route = 'USB'
                     print(f'Streaming {chosen["name"]} {chosen["width"]}x{chosen["height"]}'
                           f' ({route} / mirror / {chosen["capture"]} / port {candidate["port"]})'

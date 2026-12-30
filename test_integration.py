@@ -110,6 +110,7 @@ class RunTests(unittest.TestCase):
 
     def test_normal_mode_forwards_touch_events(self):
         updates, clears = [], []
+        nudgers = []
 
         class Device:
             def update(self, contacts):
@@ -121,7 +122,21 @@ class RunTests(unittest.TestCase):
             def close(self):
                 pass
 
+        class Mouse:
+            def close(self):
+                pass
+
+        class Nudge:
+            def __init__(self, mouse):
+                self.mouse = mouse
+                self.calls = 0
+                nudgers.append(self)
+
+            def schedule(self):
+                self.calls += 1
+
         device = Device()
+        mouse = Mouse()
         header_file = os.path.join(self.temp.name, 'header.txt')
         env = dict(self.env, FAKE_TOUCH='1', FAKE_HEADER_FILE=header_file)
         out, err = io.StringIO(), io.StringIO()
@@ -130,12 +145,15 @@ class RunTests(unittest.TestCase):
                 patch.object(f, 'tablet', return_value=types.SimpleNamespace(close=lambda: None)), \
                 patch.object(f, 'keyboard', return_value=types.SimpleNamespace(close=lambda: None)), \
                 patch.object(f, 'touchscreen', return_value=device), \
+                patch.object(f, 'mouse', return_value=mouse), \
+                patch.object(f, 'PointerNudger', Nudge), \
                 patch.object(f, 'emit'), \
                 patch.object(f, 'start_inhibitor', return_value=None):
             code = f.run(['--fps', '60'])
         self.assertEqual(code, f.EXIT_LINK)
         self.assertEqual(updates, [[(0, 0.25, 0.25), (1, 0.75, 0.75)]])
         self.assertEqual(len(clears), 1)
+        self.assertEqual([nudge.calls for nudge in nudgers], [1])
         with open(header_file) as handle:
             header = handle.read()
         self.assertEqual(header, '01000006')

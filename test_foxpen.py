@@ -24,6 +24,9 @@ PEN_CODES = types.SimpleNamespace(
     EV_KEY=1, EV_ABS=3, BTN_TOUCH=330, BTN_TOOL_PEN=320,
     ABS_X=0, ABS_Y=1, ABS_PRESSURE=24)
 
+MOUSE_CODES = types.SimpleNamespace(
+    EV_KEY=1, EV_REL=2, BTN_LEFT=272, REL_X=0, REL_Y=1, BUS_USB=3)
+
 
 class FakeTouchUI:
     def __init__(self):
@@ -52,6 +55,17 @@ class FakeFrameUI:
     def syn(self):
         self.frames.append(self.current)
         self.current = []
+
+
+class RecordingFrameUI(FakeFrameUI):
+    def __init__(self):
+        super().__init__()
+        self.done = threading.Event()
+
+    def syn(self):
+        super().syn()
+        if len(self.frames) >= 2:
+            self.done.set()
 
 
 class FakeGestureDevice:
@@ -231,6 +245,54 @@ class TouchscreenTests(unittest.TestCase):
             self.assertIn(code, axes)
 
 
+class MouseTests(unittest.TestCase):
+    def test_device_is_a_virtual_mouse(self):
+        calls = []
+
+        class FakeUInput:
+            def __init__(self, events, **kwargs):
+                calls.append((events, kwargs))
+
+        fake = types.ModuleType('evdev')
+        fake.UInput = FakeUInput
+        fake.ecodes = MOUSE_CODES
+        with patch.dict(sys.modules, {'evdev': fake}):
+            f.mouse()
+
+        events, kwargs = calls[0]
+        self.assertEqual(kwargs['name'], 'FoxPen USB Mouse')
+        self.assertEqual(kwargs['bustype'], MOUSE_CODES.BUS_USB)
+        self.assertEqual(events[MOUSE_CODES.EV_KEY], [MOUSE_CODES.BTN_LEFT])
+        self.assertEqual(events[MOUSE_CODES.EV_REL],
+                         [MOUSE_CODES.REL_X, MOUSE_CODES.REL_Y])
+
+    def test_nudge_moves_and_restores_the_pointer(self):
+        ui = FakeFrameUI()
+        nudger = f.PointerNudger(ui, events=MOUSE_CODES, restore_delay=0)
+        nudger.nudge()
+
+        self.assertEqual(ui.frames, [
+            [(MOUSE_CODES.EV_REL, MOUSE_CODES.REL_X, 1),
+             (MOUSE_CODES.EV_REL, MOUSE_CODES.REL_Y, 1)],
+            [(MOUSE_CODES.EV_REL, MOUSE_CODES.REL_X, -1),
+             (MOUSE_CODES.EV_REL, MOUSE_CODES.REL_Y, -1)],
+        ])
+
+    def test_schedule_runs_the_nudge(self):
+        ui = RecordingFrameUI()
+        nudger = f.PointerNudger(ui, events=MOUSE_CODES, delay=0.01,
+                                 restore_delay=0)
+        nudger.schedule()
+
+        self.assertTrue(ui.done.wait(1.0), 'The scheduled nudge did not run')
+        self.assertEqual(ui.frames, [
+            [(MOUSE_CODES.EV_REL, MOUSE_CODES.REL_X, 1),
+             (MOUSE_CODES.EV_REL, MOUSE_CODES.REL_Y, 1)],
+            [(MOUSE_CODES.EV_REL, MOUSE_CODES.REL_X, -1),
+             (MOUSE_CODES.EV_REL, MOUSE_CODES.REL_Y, -1)],
+        ])
+
+
 class EmitTests(unittest.TestCase):
     def test_pen_lift_releases_tip_before_leaving_proximity(self):
         fake = types.ModuleType('evdev')
@@ -281,6 +343,19 @@ class LinkTests(unittest.TestCase):
         ])
         self.assertEqual(device.clears, 1)
         self.assertEqual(link.reason, 'eof')
+
+    def test_touch_start_restores_pointer_focus_once_per_gesture(self):
+        starts = []
+        device = FakeGestureDevice()
+        link = f.Link(io.BytesIO(
+            b'T 2 0 .25 .5 1 .75 .5\n'
+            b'T 2 0 .26 .5 1 .76 .5\n'
+            b'T 0\n'
+            b'T 2 0 .25 .5 1 .75 .5\n'
+            b'T 0\n'), None, 1, touchscreen=device,
+            on_touch_start=lambda: starts.append(1))
+        link.serve()
+        self.assertEqual(starts, [1, 1])
 
     def test_invalid_touch_snapshot_rejected(self):
         device = FakeGestureDevice()
