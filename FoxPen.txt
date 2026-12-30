@@ -5,9 +5,9 @@ import Darwin
 import Foundation
 import QuartzCore
 
-let foxPenVersion = "0.11.3"
+let foxPenVersion = "0.11.4"
 
-// FoxPen 0.11.3 — USB ミラー専用。
+// FoxPen 0.11.4 — USB ミラー専用。
 // iPadOS 16 以降の iPad 全機種を対象にする。
 // Wi-Fi と拡張（2 台目の出力）は 0.5 で試作し、0.6 で削除した。
 // 画面は SwiftUI で描き、ペン入力だけを透明な UIView で拾う。
@@ -360,7 +360,7 @@ final class PressureCalibration: ObservableObject {
 struct DisplayTransform: Equatable {
     static let minScale: CGFloat = 1
     static let maxScale: CGFloat = 5
-    static let rotationDeadzone: CGFloat = 0.02
+    static let rotationDeadzone: CGFloat = 0.07
 
     var scale: CGFloat = 1
     var rotation: CGFloat = 0
@@ -1041,7 +1041,7 @@ struct FoxPenSettingsView: View {
                     Text("タップは PC の仮想キーボードでショートカットを送ります。PC 側も FoxPen 0.8.0 以降にし、Krita など入力先のウィンドウを前面にしてください。古い PC のままならタップ操作をオフにします。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Text("タップは小さな指の動きを許容し、表示を動かさずに元に戻す／やり直しを優先します。タップ中に少し表示が動いても、指を離した時点で元の画角へ戻します。拡大・回転・移動は、タップと判定されない程度に指を動かすと実行されます。")
+                    Text("二本指・三本指のタップ中は表示を動かしません。指を動かしてピンチ・回転・二本指スワイプ（三本指はパン）を始めた場合だけ、拡大・回転・移動を実行します。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -1333,15 +1333,12 @@ final class PenView: UIView {
     private var transformStartAngle: CGFloat = 0
     private var transformCanRotate = false
     private var transformFingerCount = 0
-    private var sequenceStartDisplay = DisplayTransform()
 
     /// 1本指描画を始めるまでの待ち時間。2本指操作との誤判定を減らす。
     private static let genericStartDelay = DispatchTimeInterval.milliseconds(80)
-    /// 二本指・三本指の表示操作を始めるまでの小さな遊び（pt）。
-    private static let transformMotionSlop: CGFloat = 5
-    /// タップと判断する許容範囲。これを超えて動かしたら表示操作を優先する。
-    private static let tapDistanceSlop: CGFloat = 8
-    private static let tapRotationSlop: CGFloat = 0.07
+    /// 指がこの距離以上動いたら、タップではなく表示操作として扱う（pt）。
+    /// 回転は DisplayTransform.rotationDeadzone と同じ角度を境界にする。
+    private static let gestureDistanceSlop: CGFloat = 8
 
     private var config: FoxPenConfig {
         settings?.config ?? FoxPenConfig()
@@ -1519,7 +1516,6 @@ final class PenView: UIView {
 
     private func startFingerSequence() {
         firstFingerAt = Date().timeIntervalSinceReferenceDate
-        sequenceStartDisplay = link?.display ?? DisplayTransform()
         maxFingers = 0
         gestureMoved = false
         transformSuppressed = pen != nil
@@ -1613,7 +1609,7 @@ final class PenView: UIView {
             let dx = current.x - start.x
             let dy = current.y - start.y
             if dx * dx + dy * dy
-                > Self.tapDistanceSlop * Self.tapDistanceSlop {
+                > Self.gestureDistanceSlop * Self.gestureDistanceSlop {
                 gestureMoved = true
             }
         }
@@ -1624,27 +1620,22 @@ final class PenView: UIView {
             let currentDistance = distance(first, second)
             let currentMidpoint = CGPoint(x: (first.x + second.x) / 2,
                                           y: (first.y + second.y) / 2)
-            let spreadDelta = abs(currentDistance - transformStartDistance)
-            let midpointDelta = distance(currentMidpoint, transformStartMidpoint)
-            let spread = spreadDelta > Self.transformMotionSlop
-            let moved = midpointDelta > Self.transformMotionSlop
+            let spread = abs(currentDistance - transformStartDistance)
+                > Self.gestureDistanceSlop
+            let moved = distance(currentMidpoint, transformStartMidpoint)
+                > Self.gestureDistanceSlop
             let delta = DisplayTransform.normalizedAngle(angle(first, second)
                 - transformStartAngle)
             let rotated = transformCanRotate
                 && abs(delta) > DisplayTransform.rotationDeadzone
             thresholdReached = spread || moved || rotated
-            if spreadDelta > Self.tapDistanceSlop
-                || midpointDelta > Self.tapDistanceSlop
-                || (transformCanRotate && abs(delta) > Self.tapRotationSlop) {
-                gestureMoved = true
-            }
         } else if fingers.count == 3, transformBasisReady,
                   transformFingerCount == 3,
                   let center = centroid(of: fingers) {
-            let moved = distance(center, transformStartMidpoint)
-            thresholdReached = moved > Self.transformMotionSlop
-            if moved > Self.tapDistanceSlop { gestureMoved = true }
+            thresholdReached = distance(center, transformStartMidpoint)
+                > Self.gestureDistanceSlop
         }
+        if thresholdReached { gestureMoved = true }
 
         if fingers.count == 2 {
             guard cfg.twoFingerTransform, !transformSuppressed,
@@ -1664,11 +1655,9 @@ final class PenView: UIView {
                 transformActive = false
                 return
             }
-            guard transformBasisReady, transformFingerCount == 3,
-                  let center = centroid(of: fingers) else { return }
+            guard transformBasisReady, transformFingerCount == 3 else { return }
             if !transformActive {
-                guard distance(center, transformStartMidpoint)
-                    > Self.transformMotionSlop else { return }
+                guard thresholdReached else { return }
                 transformActive = true
             }
             applyPan(link)
@@ -1800,8 +1789,6 @@ final class PenView: UIView {
         let isTap = !suppressed && !gestureMoved && elapsed < 0.7
             && (maxFingers == 2 || maxFingers == 3)
         if isTap {
-            // タップの間だけ少し表示が動いていた場合も、元の画角へ戻す。
-            link?.setDisplay(sequenceStartDisplay)
             if maxFingers == 2, cfg.twoFingerUndo {
                 link?.sendUndo()
             } else if maxFingers == 3, cfg.threeFingerRedo {
@@ -1820,7 +1807,6 @@ final class PenView: UIView {
         maxFingers = 0
         gestureMoved = false
         transformSuppressed = false
-        sequenceStartDisplay = DisplayTransform()
         invalidateTransformBasis()
     }
 

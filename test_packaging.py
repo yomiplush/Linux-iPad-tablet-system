@@ -166,14 +166,15 @@ class IpadCompatibilityTests(unittest.TestCase):
         self.assertIn('private func applyPan(_ link: FoxPenLink)', source)
         self.assertNotIn('fingers.count == 2, maxFingers == 2', source)
 
-    def test_tap_gestures_roll_back_transform_previews(self):
-        """Short two/three-finger taps must restore the display before undo/redo."""
+    def test_taps_never_transform_before_recognition(self):
+        """Taps must not modify the display; transforms begin after the gesture slop."""
         source = (ROOT / 'FoxPen.swiftpm/FoxPen.swift').read_text(encoding='utf-8')
-        self.assertIn('private static let tapDistanceSlop: CGFloat = 8', source)
-        self.assertIn('private static let tapRotationSlop: CGFloat = 0.07', source)
-        self.assertIn('sequenceStartDisplay = link?.display ?? DisplayTransform()', source)
-        self.assertIn('link?.setDisplay(sequenceStartDisplay)', source)
-        self.assertNotIn('if thresholdReached { gestureMoved = true }', source)
+        self.assertIn('private static let gestureDistanceSlop: CGFloat = 8', source)
+        self.assertIn('static let rotationDeadzone: CGFloat = 0.07', source)
+        self.assertIn('if thresholdReached { gestureMoved = true }', source)
+        self.assertNotIn('sequenceStartDisplay', source)
+        self.assertNotIn('transformMotionSlop', source)
+        self.assertNotIn('tapRotationSlop', source)
 
 
 if __name__ == '__main__':
