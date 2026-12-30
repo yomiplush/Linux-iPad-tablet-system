@@ -5,9 +5,9 @@ import Darwin
 import Foundation
 import QuartzCore
 
-let foxPenVersion = "0.13.0"
+let foxPenVersion = "0.13.1"
 
-// FoxPen 0.13.0 — USB mirror only.
+// FoxPen 0.13.1 — USB mirror only.
 // Supports every iPad with iPadOS 16 or later.
 // Wi-Fi and extended display (a second output) were prototyped in 0.5 and removed in 0.6.
 // The screen is rendered in SwiftUI; only pen input is captured by a transparent UIView.
@@ -956,7 +956,7 @@ struct FoxPenSettingsView: View {
                     Text("Without ▼ held, rotation, zoom, and pan affect only the iPad display; the PC screen is unchanged. Pen coordinates are mapped back to the same location on the PC during rotation.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Text("Hold ▼ next to the gear to send two-finger zoom and rotation plus three-finger pan to the PC as touch gestures. While it is held, the iPad view is not transformed, tap shortcuts and one-finger drawing are not used, and finger touches go to the PC. Apple Pencil still draws. The button appears while connected to a supported PC. PC FoxPen 0.13.0 or later and touch gestures in the target app (for example Krita) are required.")
+                    Text("Hold ▼ next to the gear with a finger or Apple Pencil. While it is held, use two other fingers on the canvas to zoom and rotate the PC, or use three other fingers to pan (the hold contact is not a canvas touch). The iPad view is not transformed, tap shortcuts and one-finger drawing are not used, and fewer than two canvas fingers are withheld. While a finger holds ▼, Apple Pencil still draws. Keep the target PC application in front and free of modal dialogs. The button appears while connected to a supported PC. PC FoxPen 0.13.0 or later and touch gestures in the target app (for example Krita) are required.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Text("Without ▼ held, move three fingers to pan the display. Lift them without moving to use the three-finger tap (redo).")
@@ -1325,7 +1325,7 @@ final class PCGestureButton: UIView {
         backgroundColor = UIColor.black.withAlphaComponent(0.62)
         layer.cornerRadius = min(frame.width, frame.height) / 2
         layer.borderWidth = 2
-        layer.borderColor = UIColor.systemOrange.withAlphaComponent(0.9).cgColor
+        layer.borderColor = UIColor.systemOrange.withAlphaComponent(0.95).cgColor
         layer.shadowColor = UIColor.black.cgColor
         layer.shadowOpacity = 0.45
         layer.shadowRadius = 8
@@ -1340,7 +1340,7 @@ final class PCGestureButton: UIView {
         isAccessibilityElement = true
         accessibilityTraits = .button
         accessibilityLabel = "PC gestures"
-        accessibilityHint = "Hold to send two-finger zoom and rotation and three-finger pan to the PC."
+        accessibilityHint = "Hold with a finger or Apple Pencil. Use two more fingers to zoom and rotate, or three more fingers to pan the PC."
     }
 
     required init?(coder: NSCoder) {
@@ -1362,8 +1362,9 @@ final class PCGestureButton: UIView {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        // Accept a finger, Apple Pencil, or pointer. This hold is a control, not a drawing stroke.
         guard trackingTouch == nil,
-              let touch = touches.first(where: { $0.type == .direct }) else { return }
+              let touch = touches.first else { return }
         trackingTouch = touch
         setPressed(true)
         onHoldChanged?(true)
@@ -1399,8 +1400,14 @@ final class PCGestureButton: UIView {
         arrow.tintColor = pressed
             ? UIColor.black.withAlphaComponent(0.85)
             : UIColor.white.withAlphaComponent(0.92)
+        layer.borderColor = (pressed ? UIColor.white : UIColor.systemOrange).withAlphaComponent(0.95).cgColor
+        layer.borderWidth = pressed ? 3 : 2
+        layer.shadowColor = (pressed ? UIColor.systemOrange : UIColor.black).cgColor
+        layer.shadowOpacity = pressed ? 0.95 : 0.45
+        layer.shadowRadius = pressed ? 16 : 8
+        layer.shadowOffset = pressed ? .zero : CGSize(width: 0, height: 2)
         transform = pressed
-            ? CGAffineTransform(scaleX: 0.94, y: 0.94)
+            ? CGAffineTransform(scaleX: 1.06, y: 1.06)
             : .identity
     }
 }
@@ -1526,7 +1533,23 @@ final class PenView: UIView {
         }
         guard held != pcGestureHeld else { return }
         pcGestureHeld = held
-        cancelFingerGesture()
+        if held {
+            beginPCGestureForwarding()
+        } else {
+            cancelFingerGesture()
+        }
+    }
+
+    /// Forward fingers already on the canvas when ▼ is pressed during a gesture.
+    /// Releasing ▼ still cancels them so the next local gesture starts cleanly.
+    private func beginPCGestureForwarding() {
+        cancelGenericCandidate()
+        endGenericTouch()
+        releasePCTouches()
+        fingers.removeAll { $0.phase == .ended || $0.phase == .cancelled }
+        gestureMoved = true
+        invalidateTransformBasis()
+        updatePCTouches()
     }
 
     private func releasePCTouches(send: Bool = true) {

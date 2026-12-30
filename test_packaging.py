@@ -201,6 +201,47 @@ class IpadCompatibilityTests(unittest.TestCase):
         self.assertIn('pcGestureHeld, pcGestureAvailable, pen == nil', source)
         self.assertIn('releasePCTouches(send: false)', source)
 
+    def test_pc_gesture_button_accepts_apple_pencil(self):
+        """Holding ▼ must work with an Apple Pencil, not only a finger."""
+        source = (ROOT / 'FoxPen.swiftpm/FoxPen.swift').read_text(encoding='utf-8')
+        button = source.split('final class PCGestureButton: UIView', 1)[1].split(
+            'final class PenView: UIView', 1)[0]
+        self.assertNotIn('$0.type == .direct', button)
+        self.assertIn('let touch = touches.first else { return }', button)
+
+    def test_pc_gesture_button_shows_hold_outside_a_fingertip(self):
+        """The pressed state must add a visible ring and glow around the center."""
+        source = (ROOT / 'FoxPen.swiftpm/FoxPen.swift').read_text(encoding='utf-8')
+        button = source.split('final class PCGestureButton: UIView', 1)[1].split(
+            'final class PenView: UIView', 1)[0]
+        self.assertIn(
+            'layer.borderColor = (pressed ? UIColor.white : UIColor.systemOrange)'
+            '.withAlphaComponent(0.95).cgColor', button)
+        self.assertIn(
+            'layer.shadowColor = (pressed ? UIColor.systemOrange : UIColor.black).cgColor',
+            button)
+        self.assertIn('CGAffineTransform(scaleX: 1.06, y: 1.06)', button)
+
+    def test_pc_gesture_mode_keeps_fingers_already_on_screen(self):
+        """Pressing ▼ after touching the canvas must forward those fingers."""
+        source = (ROOT / 'FoxPen.swiftpm/FoxPen.swift').read_text(encoding='utf-8')
+        self.assertIn('private func beginPCGestureForwarding()', source)
+        held = source.split('private func setPCGestureHeld', 1)[1].split(
+            'private func releasePCTouches', 1)[0]
+        self.assertIn('beginPCGestureForwarding()', held)
+        self.assertIn('else {\n            cancelFingerGesture()', held)
+        begin = source.split('private func beginPCGestureForwarding()', 1)[1].split(
+            'private func releasePCTouches', 1)[0]
+        self.assertIn('updatePCTouches()', begin)
+        self.assertNotIn('fingers.removeAll()', begin)
+
+    def test_pc_gesture_help_names_extra_fingers_and_target_focus(self):
+        """Help must explain that the hold contact is separate and the PC app must be in front."""
+        source = (ROOT / 'FoxPen.swiftpm/FoxPen.swift').read_text(encoding='utf-8')
+        self.assertIn('use two other fingers on the canvas to zoom and rotate', source)
+        self.assertIn('use three other fingers to pan', source)
+        self.assertIn('Keep the target PC application in front', source)
+
 
 if __name__ == '__main__':
     unittest.main()
