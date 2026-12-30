@@ -219,11 +219,13 @@ class Window(Adw.ApplicationWindow):
         grid.set_margin_end(16)
 
         grid.append(Gtk.Label(label='送信の設定（次回の開始から）', xalign=0))
-        grid.append(self._spin_row('上限 fps', 1, 60, 1, self.options['fps'], 'fps'))
+        grid.append(self._spin_row('上限 fps（自動調整）', 1, 60, 1,
+                                   self.options['fps'], 'fps'))
         grid.append(self._spin_row('JPEG 品質', 1, 100, 1, self.options['quality'], 'quality'))
         grid.append(self._spin_row('縮小率', 25, 100, 5, round(self.options['scale'] * 100), 'scale'))
         grid.append(self._spin_row('待受ポート', 1024, 65535, 1, self.options['port'], 'port'))
-        note = Gtk.Label(label='待受ポート。iPad 側は 49321 から順に使います', xalign=0)
+        note = Gtk.Label(label='fps は取得と受信確認の実測に合わせて自動で調整されます。'
+                               '待受ポート。iPad 側は 49321 から順に使います', xalign=0)
         note.add_css_class('dim')
         grid.append(note)
         popover.set_child(grid)

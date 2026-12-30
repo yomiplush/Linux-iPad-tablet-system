@@ -5,9 +5,9 @@ import Darwin
 import Foundation
 import QuartzCore
 
-let foxPenVersion = "0.10.0"
+let foxPenVersion = "0.11.0"
 
-// FoxPen 0.10.0 — USB ミラー専用。
+// FoxPen 0.11.0 — USB ミラー専用。
 // iPadOS 16 以降の iPad 全機種を対象にする。
 // Wi-Fi と拡張（2 台目の出力）は 0.5 で試作し、0.6 で削除した。
 // 画面は SwiftUI で描き、ペン入力だけを透明な UIView で拾う。
@@ -1102,7 +1102,7 @@ struct FoxPenSettingsView: View {
                         Slider(value: $settings.config.palmRadius, in: 18...60, step: 1)
                             .disabled(!settings.config.palmRejection)
                     }
-                    Text("Apple Pencil が触れている間は指の操作を止め、ペンの描画だけを受け付けます。大きな接触は手のひらとして無視します。汎用スタイラスの1本指描画でも、オンのときは手のひら判定の接触を無視し、描画を続けます。判定サイズを大きくすると手のひらと判定されにくくなります。")
+                    Text("Apple Pencil が触れている間は指の操作を止め、ペンの描画だけを受け付けます。Apple Pencil が離れていれば、大きな接触は手のひらとして無視し、手のひらを画面に置いたままでも2本指の拡大・回転・移動と2本/3本指タップを使えます。汎用スタイラスの1本指描画でも、オンのときは手のひら判定の接触を無視し、描画を続けます。判定サイズを大きくすると手のひらと判定されにくくなります。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -1328,11 +1328,9 @@ final class PenView: UIView {
                 palmTouches.insert(touch)
             }
             usable = direct.filter { !palmTouches.contains($0) }
+            // 手のひらは無視するだけで、指の操作は止めない。
+            // Apple Pencil が触れている間だけ、従来どおり指を止める。
             if pen != nil {
-                cancelFingerGesture()
-                return
-            }
-            if !cfg.genericStylus && !palmTouches.isEmpty {
                 cancelFingerGesture()
                 return
             }
@@ -1399,32 +1397,27 @@ final class PenView: UIView {
                 cancelFingerGesture()
                 return
             }
-            if cfg.genericStylus {
-                let nowPalm = fingers.filter { palmTouches.contains($0) }
-                if !nowPalm.isEmpty {
-                    gestureMoved = true
-                    for touch in nowPalm {
-                        if genericCandidate === touch { cancelGenericCandidate() }
-                        if genericTouch === touch { endGenericTouch() }
-                    }
-                    fingers.removeAll { touch in
-                        nowPalm.contains { $0 === touch }
-                    }
-                    for touch in nowPalm {
-                        fingerStarts.removeValue(forKey: touch)
-                    }
-                    if fingers.count < 2 {
-                        transformActive = false
-                        transformBasisReady = false
-                    }
-                    if fingers.isEmpty {
-                        finishFingers()
-                        return
-                    }
+            let nowPalm = fingers.filter { palmTouches.contains($0) }
+            if !nowPalm.isEmpty {
+                gestureMoved = true
+                for touch in nowPalm {
+                    if genericCandidate === touch { cancelGenericCandidate() }
+                    if genericTouch === touch { endGenericTouch() }
                 }
-            } else if !palmTouches.isEmpty {
-                cancelFingerGesture()
-                return
+                fingers.removeAll { touch in
+                    nowPalm.contains { $0 === touch }
+                }
+                for touch in nowPalm {
+                    fingerStarts.removeValue(forKey: touch)
+                }
+                if fingers.count < 2 {
+                    transformActive = false
+                    transformBasisReady = false
+                }
+                if fingers.isEmpty {
+                    finishFingers()
+                    return
+                }
             }
         }
         if pen != nil { transformSuppressed = true }
@@ -1548,8 +1541,7 @@ final class PenView: UIView {
     private func finishFingers() {
         let cfg = config
         let elapsed = Date().timeIntervalSinceReferenceDate - firstFingerAt
-        let suppressed = cfg.palmRejection
-            && (pen != nil || (!cfg.genericStylus && !palmTouches.isEmpty))
+        let suppressed = cfg.palmRejection && pen != nil
         if !suppressed, !gestureMoved, elapsed < 0.7 {
             if maxFingers == 2, cfg.twoFingerUndo {
                 link?.sendUndo()

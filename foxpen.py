@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""FoxPen USB 0.10 — PC 側。
+"""FoxPen USB 0.11 — PC 側。
 
 Wayland の出力（niri / Hyprland / sway）は grim、X11 は maim で JPEG にし、
 USB（inetcat / usbmuxd）経由で iPad へ送る。iPad から届く P イベントを
@@ -8,6 +8,7 @@ uinput の仮想ペンへ流し、K undo / K redo を仮想キーボードで送
 """
 import argparse
 import json
+import math
 import os
 import re
 import select
@@ -400,6 +401,33 @@ class Stats:
         self.window_frames = 0
 
 
+class AdaptiveFrameRate:
+    """画面取得と受信確認の実測から、送信間隔の目標を自動調整する。
+
+    目標は実測時間の逆数（端数は四捨五入）で、コンストラクタの上限を超えない。
+    処理が目標より遅いフレームでは待ちを入れないため、実測どおりの可変
+    フレームレートになる。単発の遅れは指数移動平均でならす。
+    """
+
+    SMOOTHING = 0.2
+
+    def __init__(self, maximum):
+        self.maximum = max(1, min(60, int(maximum)))
+        self.work = None
+        self.target = self.maximum
+
+    def observe(self, capture_s, ack_s):
+        work = capture_s + ack_s
+        if not math.isfinite(work) or work <= 0:
+            return self.target
+        if self.work is None:
+            self.work = work
+        else:
+            self.work += self.SMOOTHING * (work - self.work)
+        self.target = max(1, min(self.maximum, int(1.0 / self.work + 0.5)))
+        return self.target
+
+
 class Link:
     """ペン入力とタッチショートカットの受信スレッド。
 
@@ -578,7 +606,8 @@ def options(argv=None):
     parser.add_argument('--check', action='store_true', help='環境を検査して終了する')
     parser.add_argument('--auto', action='store_true',
                         help='待受が無くても待ち、切断後も自動で再接続する（GUI が使う）')
-    parser.add_argument('--fps', type=int, default=24, help='送信の上限 (1-60, 既定 24)')
+    parser.add_argument('--fps', type=int, default=60,
+                        help='自動調整する上限 (1-60, 既定 60)')
     parser.add_argument('--gamma', type=float, default=1.0, help='筆圧のカーブ (0.2-4.0, 既定 1.0)')
     parser.add_argument('--quality', type=int, default=80, help='JPEG の品質 (1-100, 既定 80)')
     parser.add_argument('--scale', type=float, default=1.0,
@@ -828,23 +857,18 @@ def refresh_capture_output(output, args):
 
 
 def stream(channel, link, output, args, stats):
-    """受信確認のたびに 1 枚送る。停止理由を link に残して戻る。"""
-    sent_at = 0.0
-    first = True
+    """受信確認のたびに 1 枚送る。停止理由を link に残して戻る。
+
+    目標fpsは取得と受信確認の実測から自動で決める。処理が目標より遅い
+    ときは待ちを入れず、実測どおりの可変フレームレートで送る。
+    """
+    pacer = AdaptiveFrameRate(args.fps)
     try:
         while not link.stop.is_set():
-            if not first:
-                if not channel.alive():
-                    link.fail('peer')
-                    return
-                if not link.ready.wait(args.ack_timeout):
-                    link.fail('ack')
-                    return
-                if link.stop.is_set():
-                    return
-                stats.ack_received(time.monotonic() - sent_at)
+            if not channel.alive():
+                link.fail('peer')
+                return
             link.ready.clear()
-            first = False
             attempts = 0
             while True:
                 started = time.monotonic()
@@ -866,7 +890,10 @@ def stream(channel, link, output, args, stats):
                         return
                     continue
                 break
-            stats.frame_sent(time.monotonic() - started)
+            if link.stop.is_set():
+                return
+            capture_s = time.monotonic() - started
+            stats.frame_sent(capture_s)
             sent_at = time.monotonic()
             try:
                 channel.send(payload, args.write_timeout)
@@ -876,9 +903,22 @@ def stream(channel, link, output, args, stats):
             except OSError:
                 link.fail('peer')
                 return
+            if not link.ready.wait(args.ack_timeout):
+                if link.stop.is_set():
+                    return
+                if not channel.alive():
+                    link.fail('peer')
+                else:
+                    link.fail('ack')
+                return
+            ack_s = time.monotonic() - sent_at
+            stats.ack_received(ack_s)
+            if link.stop.is_set():
+                return
+            target = pacer.observe(capture_s, ack_s)
             if args.stats and stats.due():
                 print(stats.report(), flush=True)
-            budget = 1 / args.fps - (time.monotonic() - started)
+            budget = 1 / target - (time.monotonic() - started)
             if budget > 0 and link.stop.wait(budget):
                 return
     except KeyboardInterrupt:

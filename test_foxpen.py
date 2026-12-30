@@ -152,6 +152,37 @@ class FakeChannel:
         self.closed = True
 
 
+class AutoAckLink:
+    """stream() 用の受信側。ACK と停止をテストから制御する。"""
+
+    def __init__(self):
+        self.ready = threading.Event()
+        self.stop = threading.Event()
+        self.reason = None
+        self.screen = None
+
+    def fail(self, reason):
+        if self.reason is None:
+            self.reason = reason
+        self.stop.set()
+        self.ready.set()
+
+
+class AutoAckChannel(FakeChannel):
+    """送信したらすぐ ACK を返し、指定枚数で stream() を止める。"""
+
+    def __init__(self, link, limit):
+        super().__init__()
+        self.link = link
+        self.limit = limit
+
+    def send(self, payload, timeout):
+        super().send(payload, timeout)
+        self.link.ready.set()
+        if len(self.sent) >= self.limit:
+            self.link.stop.set()
+
+
 class StreamTests(unittest.TestCase):
     def setUp(self):
         self.channel = FakeChannel()
@@ -254,11 +285,26 @@ class StreamTests(unittest.TestCase):
             f.stream(self.channel, link, 'DP-1', self.args, self.stats)
         self.assertEqual(link.reason, 'write')
 
+    def test_ack_time_excludes_pacing_sleep(self):
+        """fps の待ち時間を受信確認へ含めず、待つ前に ACK を測る。"""
+        link = AutoAckLink()
+        channel = AutoAckChannel(link, limit=2)
+        args = f.options(['--fps', '5'])
+        args.ack_timeout = 0.5
+        args.write_timeout = 0.5
+        stats = f.Stats()
+        with patch.object(f.sp, 'check_output', return_value=JPEG):
+            f.stream(channel, link, 'DP-1', args, stats)
+        self.assertEqual(stats.frames, 2)
+        self.assertEqual(len(stats.acks), 2)
+        self.assertLess(max(stats.acks), 0.05)
+        self.assertIsNone(link.reason)
+
 
 class OptionTests(unittest.TestCase):
     def test_defaults(self):
         args = f.options([])
-        self.assertEqual((args.fps, args.gamma, args.quality, args.scale), (24, 1.0, 80, 1.0))
+        self.assertEqual((args.fps, args.gamma, args.quality, args.scale), (60, 1.0, 80, 1.0))
         self.assertEqual((args.ack_timeout, args.write_timeout, args.capture_timeout), (4.0, 2.0, 3.0))
         self.assertIsNone(args.output)
         self.assertFalse(args.probe or args.check or args.stats)
@@ -465,6 +511,34 @@ class StatsTests(unittest.TestCase):
         self.assertIn('fps', stats.report())
         self.assertIn('p50', stats.summary())
         self.assertFalse(stats.due())
+
+
+class AdaptiveFrameRateTests(unittest.TestCase):
+    def test_fast_link_reaches_cap(self):
+        pacer = f.AdaptiveFrameRate(60)
+        self.assertEqual(pacer.observe(0.010, 0.005), 60)
+
+    def test_slow_link_lowers_target(self):
+        pacer = f.AdaptiveFrameRate(60)
+        self.assertEqual(pacer.observe(0.040, 0.010), 20)
+
+    def test_cap_is_respected(self):
+        pacer = f.AdaptiveFrameRate(30)
+        self.assertEqual(pacer.observe(0.010, 0.000), 30)
+
+    def test_smoothing_uses_recent_measurements(self):
+        pacer = f.AdaptiveFrameRate(60)
+        self.assertEqual(pacer.observe(0.020, 0.000), 50)
+        self.assertEqual(pacer.observe(0.100, 0.000), 28)
+
+    def test_invalid_measurement_is_ignored(self):
+        pacer = f.AdaptiveFrameRate(60)
+        self.assertEqual(pacer.observe(0.0, 0.0), 60)
+        self.assertEqual(pacer.observe(float('nan'), 0.0), 60)
+
+    def test_target_has_a_lower_bound(self):
+        pacer = f.AdaptiveFrameRate(60)
+        self.assertEqual(pacer.observe(10.0, 0.0), 1)
 
 
 class EventTests(unittest.TestCase):

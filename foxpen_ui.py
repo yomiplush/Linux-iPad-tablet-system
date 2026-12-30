@@ -12,8 +12,9 @@ import subprocess
 import sys
 import threading
 
-DEFAULTS = {'probe': False, 'fps': 24, 'quality': 80, 'scale': 1.0,
-            'port': 49321}
+CONFIG_VERSION = 2
+DEFAULTS = {'config_version': CONFIG_VERSION, 'probe': False, 'fps': 60,
+            'quality': 80, 'scale': 1.0, 'port': 49321}
 
 
 def config_path():
@@ -33,6 +34,14 @@ def load_options(path=None):
         for key in DEFAULTS:
             if key in saved:
                 options[key] = saved[key]
+        try:
+            version = int(saved.get('config_version', 1))
+        except (TypeError, ValueError):
+            version = 1
+        # 0.10 までの既定 24 は「上限」として固定されていた。0.11 の自動調整を
+        # 有効にするため、旧版の既定値だけを一度だけ引き上げる。
+        if version < 2 and options.get('fps') == 24:
+            options['fps'] = DEFAULTS['fps']
     try:
         options['port'] = int(options.get('port', 49321))
     except (TypeError, ValueError):
@@ -121,7 +130,7 @@ def command(python, script, options):
     if options.get('probe'):
         args.append('--probe')
     args += ['--port', str(int(options.get('port', 49321)))]
-    args += ['--fps', str(int(options.get('fps', 24))),
+    args += ['--fps', str(int(options.get('fps', DEFAULTS['fps']))),
              '--quality', str(int(options.get('quality', 80))),
              '--scale', f"{float(options.get('scale', 1.0)):g}"]
     return args

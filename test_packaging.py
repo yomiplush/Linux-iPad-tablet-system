@@ -144,6 +144,12 @@ class IpadCompatibilityTests(unittest.TestCase):
         mirror = (ROOT / 'FoxPen.txt').read_text(encoding='utf-8')
         self.assertEqual(mirror, source)
 
+    def test_palm_only_does_not_cancel_finger_gestures(self):
+        """手のひらを置いても、Apple Pencil 非接触なら指ジェスチャーを止めない。"""
+        source = (ROOT / 'FoxPen.swiftpm/FoxPen.swift').read_text(encoding='utf-8')
+        self.assertNotIn('!cfg.genericStylus && !palmTouches.isEmpty', source)
+        self.assertNotIn('} else if !palmTouches.isEmpty {', source)
+
 
 if __name__ == '__main__':
     unittest.main()

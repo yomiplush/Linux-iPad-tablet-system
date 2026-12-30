@@ -70,6 +70,27 @@ class OptionTests(unittest.TestCase):
         for key in ('nonsense', 'transport', 'host', 'mode', 'rotation'):
             self.assertNotIn(key, loaded)
 
+    def test_legacy_default_fps_is_raised_once(self):
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, 'w', encoding='utf-8') as handle:
+            json.dump({'fps': 24, 'quality': 80, 'scale': 1.0}, handle)
+        loaded = ui.load_options(self.path)
+        self.assertEqual(loaded['fps'], 60)
+        self.assertEqual(loaded['config_version'], 2)
+
+    def test_legacy_custom_fps_is_kept(self):
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, 'w', encoding='utf-8') as handle:
+            json.dump({'fps': 30, 'quality': 80, 'scale': 1.0}, handle)
+        loaded = ui.load_options(self.path)
+        self.assertEqual(loaded['fps'], 30)
+        self.assertEqual(loaded['config_version'], 2)
+
+    def test_current_version_keeps_fps_24(self):
+        ui.save_options(dict(ui.DEFAULTS, fps=24), self.path)
+        loaded = ui.load_options(self.path)
+        self.assertEqual(loaded['fps'], 24)
+
 
 class CommandTests(unittest.TestCase):
     def test_defaults(self):
@@ -78,7 +99,7 @@ class CommandTests(unittest.TestCase):
         self.assertIn('--stats', args)
         self.assertIn('--auto', args)
         self.assertNotIn('--probe', args)
-        self.assertEqual(args[args.index('--fps') + 1], '24')
+        self.assertEqual(args[args.index('--fps') + 1], '60')
         self.assertEqual(args[args.index('--quality') + 1], '80')
         self.assertEqual(args[args.index('--port') + 1], '49321')
         self.assertEqual(args[args.index('--scale') + 1], '1')
@@ -87,6 +108,12 @@ class CommandTests(unittest.TestCase):
         args = ui.command('python3', 'foxpen.py', ui.DEFAULTS)
         for option in ('--transport', '--host', '--mode', '--rotation'):
             self.assertNotIn(option, args)
+
+    def test_missing_fps_uses_new_default(self):
+        options = dict(ui.DEFAULTS)
+        options.pop('fps')
+        args = ui.command('python3', 'foxpen.py', options)
+        self.assertEqual(args[args.index('--fps') + 1], '60')
 
     def test_probe_and_scale(self):
         args = ui.command('python3', 'foxpen.py', dict(ui.DEFAULTS, probe=True, scale=0.75, fps=12))
