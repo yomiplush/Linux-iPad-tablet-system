@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""FoxPen USB 0.11 — PC 側。
+"""FoxPen USB 0.12 — PC side.
 
-Wayland の出力（niri / Hyprland / sway）は grim、X11 は maim で JPEG にし、
-USB（inetcat / usbmuxd）経由で iPad へ送る。iPad から届く P イベントを
-uinput の仮想ペンへ流し、K undo / K redo を仮想キーボードで送る。
-仕様は 設計書.md を参照。
+On Wayland (niri / Hyprland / sway), outputs are captured as JPEG with grim;
+on X11 with maim, then sent to the iPad over USB (inetcat / usbmuxd). P events
+from the iPad drive a uinput virtual pen, and K undo / K redo use the virtual
+keyboard. See DESIGN.md for the specification.
 """
 import argparse
 import json
@@ -36,36 +36,37 @@ RETRY_REASONS = frozenset({'eof', 'peer', 'ack', 'write'})
 EXIT_ENV = 1
 EXIT_LINK = 2
 
-# 停止理由。実機で症状を切り分けるため、終了メッセージと終了コードに使う。
+# Stop reasons. Used in exit messages and exit codes so device symptoms can be isolated.
 REASONS = {
-    'user': 'ユーザー操作で停止しました',
-    'eof': 'iPad との接続が切れました',
-    'packet': 'プロトコル違反のデータを受信しました',
-    'ack': '画面の受信確認がタイムアウトしました',
-    'write': '送信がタイムアウトしました（iPad が読み取っていません）',
-    'capture': '画面取得に失敗しました',
-    'peer': 'inetcat が終了しました',
+    'user': 'Stopped by user',
+    'eof': 'Connection to the iPad was lost',
+    'packet': 'Received data that violates the protocol',
+    'ack': 'Timed out waiting for the screen acknowledgement',
+    'write': 'Send timed out (the iPad is not reading)',
+    'capture': 'Screen capture failed',
+    'peer': 'inetcat exited',
 }
 
 
 def event(name, **fields):
-    """GUI 向けの 1 行 JSON。FOXPEN_EVENTS が立っているときだけ stderr に出る。"""
+    """One-line JSON for the GUI. Printed to stderr only when FOXPEN_EVENTS is set."""
     if os.environ.get('FOXPEN_EVENTS'):
         print(json.dumps({'event': name, **fields}, ensure_ascii=False),
               file=sys.stderr, flush=True)
 
 
 def niri_entries(data):
-    """niri msg --json outputs の結果を共通の形にそろえる。
+    """Normalize the result of niri msg --json outputs.
 
-    回転は logical の縦横と現在のモードの縦横を比べて判定する。niri の
-    transform は表記が変わりうるので、値そのものには依存しない。
+    Rotation is detected by comparing the logical width/height with the
+    current mode dimensions. niri's transform spelling may change, so do not
+    depend on its exact value.
     """
     entries = []
     for entry in data.values():
         logical = entry.get('logical')
         if not logical:
-            continue  # 無効な出力
+            continue  # Inactive output
         width, height = int(logical['width']), int(logical['height'])
         scale = float(logical.get('scale') or 1)
         rotated = False
@@ -81,7 +82,7 @@ def niri_entries(data):
 
 
 def hyprland_entries(monitors):
-    """hyprctl -j monitors の結果を共通の形にそろえる。"""
+    """Normalize the result of hyprctl -j monitors."""
     return [{'name': m['name'], 'width': int(m['width']), 'height': int(m['height']),
              'x': int(m.get('x') or 0), 'y': int(m.get('y') or 0),
              'scale': float(m.get('scale', 1)), 'rotated': m.get('transform', 0) != 0}
@@ -89,7 +90,7 @@ def hyprland_entries(monitors):
 
 
 def niri_outputs():
-    """niri の有効な出力。niri でなければ None。"""
+    """Valid niri outputs, or None when not running on niri."""
     if not shutil.which('niri'):
         return None
     try:
@@ -101,7 +102,7 @@ def niri_outputs():
 
 
 def hyprland_outputs():
-    """Hyprland の出力。Hyprland でなければ None。"""
+    """Hyprland outputs, or None when not running on Hyprland."""
     if not shutil.which('hyprctl'):
         return None
     try:
@@ -113,7 +114,7 @@ def hyprland_outputs():
 
 
 def sway_entries(outputs):
-    """swaymsg -t get_outputs -r の結果を共通の形にそろえる。"""
+    """Normalize the result of swaymsg -t get_outputs -r."""
     entries = []
     for output in outputs:
         if not output.get('active', True):
@@ -133,7 +134,7 @@ def sway_entries(outputs):
 
 
 def sway_outputs():
-    """sway の出力。sway でなければ None。"""
+    """sway outputs, or None when not running on sway."""
     if not shutil.which('swaymsg'):
         return None
     try:
@@ -149,7 +150,7 @@ X11_OUTPUT = re.compile(
 
 
 def x11_entries(text):
-    """xrandr --query の出力を共通の形にそろえる。"""
+    """Normalize the result of xrandr --query."""
     entries = []
     for line in text.splitlines():
         match = X11_OUTPUT.match(line)
@@ -166,7 +167,7 @@ def x11_entries(text):
 
 
 def x11_outputs():
-    """X11 の出力。xrandr が使えなければ None。"""
+    """X11 outputs, or None when xrandr is unavailable."""
     if not os.environ.get('DISPLAY') or not shutil.which('xrandr'):
         return None
     try:
@@ -178,13 +179,13 @@ def x11_outputs():
 
 
 def wayland_session():
-    """Wayland のセッションで動いているか。"""
+    """Whether the process is running in a Wayland session."""
     return bool(os.environ.get('WAYLAND_DISPLAY')
                 or os.environ.get('XDG_SESSION_TYPE') == 'wayland')
 
 
 def layout_of(entries):
-    """出力をまとめた論理座標の外接矩形。绝对デバイスはこの全体に写る。"""
+    """Bounding box of the combined logical layout. Absolute devices map to this whole area."""
     left = min(entry['x'] for entry in entries)
     top = min(entry['y'] for entry in entries)
     right = max(entry['x'] + entry['width'] for entry in entries)
@@ -194,43 +195,43 @@ def layout_of(entries):
 
 def choose_output(found, name, capture):
     if not found:
-        raise SystemExit('有効な出力がありません')
+        raise SystemExit('No valid outputs')
     layout = layout_of(found)
     if name is not None:
         chosen = next((entry for entry in found if entry['name'] == name), None)
         if chosen is None:
-            raise SystemExit(f'出力 {name} が見つかりません（'
-                             + ', '.join(entry['name'] for entry in found) + '）')
+            raise SystemExit(f'Output {name} not found ('
+                             + ', '.join(entry['name'] for entry in found) + ')')
     else:
         if len(found) != 1:
             names = ', '.join(entry['name'] for entry in found)
-            raise SystemExit(f'ミラーには出力を 1 台にしてください（今は {names}）。'
-                             '2 台あるときは --output で iPad に送る 1 台を選べます')
+            raise SystemExit(f'Mirroring requires exactly one output (currently {names}). '
+                             'With two outputs, use --output to choose one for the iPad')
         chosen = found[0]
     if chosen['rotated']:
-        raise SystemExit(f'出力 {chosen["name"]} が回転しています。回転なしで使ってください')
+        raise SystemExit(f'Output {chosen["name"]} is rotated. Use it without rotation')
     return dict(chosen, layout=layout, capture=capture)
 
 
 def monitor(name=None):
-    """iPad に送る出力を 1 台決める。拡張は 0.6 で削除した。"""
+    """Choose the single output to send to the iPad. Extended display was removed in 0.6."""
     for find in (niri_outputs, hyprland_outputs, sway_outputs):
         found = find()
         if found is None:
             continue
         return choose_output(found, name, 'grim')
     if wayland_session():
-        raise SystemExit('この Wayland セッションは未対応です（niri / Hyprland / sway に対応）。'
-                         'X11 セッションで実行するか、対応コンポジタで使ってください')
+        raise SystemExit('This Wayland session is not supported (niri / Hyprland / sway are supported). '
+                         'Run an X11 session or use a supported compositor')
     found = x11_outputs()
     if found is not None:
         return choose_output(found, name, 'maim')
-    raise SystemExit('画面の出力を取得できません。X11 か niri / Hyprland / sway の'
-                     'セッションで実行してください')
+    raise SystemExit('Cannot capture a screen output. Run an X11, niri, Hyprland, '
+                     'or sway session')
 
 
 def tablet():
-    """ペン用の仮想デバイスを作る。"""
+    """Create the virtual pen device."""
     from evdev import AbsInfo, UInput, ecodes as e
 
     def axis(code, top, resolution):
@@ -246,7 +247,7 @@ def tablet():
 
 
 def keyboard():
-    """元に戻す・やり直し用の仮想キーボードを作る。"""
+    """Create the virtual keyboard for undo and redo."""
     from evdev import UInput, ecodes as e
 
     return UInput(
@@ -261,7 +262,7 @@ SHORTCUTS = {
 
 
 def press_keys(ui, names):
-    """修飾キーを押したままキーを打ち、必ず全部離す。"""
+    """Press modifier keys, tap the key, and always release everything."""
     from evdev import ecodes as e
 
     codes = [getattr(e, name) for name in names]
@@ -277,10 +278,10 @@ def press_keys(ui, names):
 
 
 def sample(line, gamma, screen=None):
-    """1 行の P イベントを、仮想ペンへ書く値に変換する。
+    """Convert one P event line into values for the virtual pen.
 
-    screen を渡すと、iPad が映している出力の矩形へ写す。出力が 1 台なら
-    従来と同じ 0〜32767 の全体写像になる。
+    When screen is passed, map to the rectangle of the output being mirrored.
+    With a single output this is the same full 0-32767 mapping as before.
     """
     name, *values = line.split()
     if name != b'P' or len(values) != 4 or values[3] not in (b'0', b'1'):
@@ -302,7 +303,7 @@ def sample(line, gamma, screen=None):
 
 
 def emit(ui, data):
-    """1 組のイベントとして同期送信する。"""
+    """Send one group of events synchronously."""
     from evdev import ecodes as e
     x, y, p, down = data
     ui.write(e.EV_KEY, e.BTN_TOUCH, down)
@@ -314,7 +315,7 @@ def emit(ui, data):
 
 
 def frame(data):
-    """4 バイトの長さと JPEG 本体を組み立てる。"""
+    """Build a 4-byte length prefix and the JPEG body."""
     if len(data) < 4 or len(data) > MAX_FRAME:
         raise ValueError('Invalid JPEG size')
     if not data.startswith(b'\xff\xd8') or not data.endswith(b'\xff\xd9'):
@@ -323,10 +324,10 @@ def frame(data):
 
 
 def write_frame(fd, payload, timeout):
-    """期限付きで全バイトを書く。詰まったら TimeoutError。
+    """Write every byte before a deadline. Raises TimeoutError when blocked.
 
-    0.1 では stdin への書き込みに期限がなく、iPad が読み取らないと
-    プロセスがそのまま止まっていた。
+    In 0.1, writes to stdin had no deadline, so if the iPad stopped reading,
+    the process could hang indefinitely.
     """
     view = memoryview(payload)
     deadline = time.monotonic() + timeout
@@ -341,7 +342,7 @@ def write_frame(fd, payload, timeout):
 
 
 def percentile(values, q):
-    """最も近い順位のパーセンタイル。値がなければ 0。"""
+    """Nearest-rank percentile. Returns 0 when there are no values."""
     if not values:
         return 0.0
     ordered = sorted(values)
@@ -350,10 +351,10 @@ def percentile(values, q):
 
 
 class Stats:
-    """取得時間と受信確認の往復時間を記録する。
+    """Record capture time and the acknowledgement round trip.
 
-    「取得」は grim の実行時間、「受信確認」は送信から OK が届くまで。
-    設計書 7.3 の切り分けはこの 2 つを別々に測るところから始める。
+    "capture" is grim's execution time; "ack" is time from sending until OK arrives.
+    Troubleshooting in DESIGN.md 7.3 starts by measuring these two separately.
     """
     WINDOW = 5.0
 
@@ -381,32 +382,33 @@ class Stats:
         recent_capture = self.captures[-60:]
         recent_ack = self.acks[-60:]
         line = (f'{self.window_frames / elapsed:5.1f} fps  '
-                f'取得 {percentile(recent_capture, 50) * 1000:4.0f} ms  '
-                f'受信確認 {percentile(recent_ack, 50) * 1000:4.0f} ms')
+                f'capture {percentile(recent_capture, 50) * 1000:4.0f} ms  '
+                f'ack {percentile(recent_ack, 50) * 1000:4.0f} ms')
         self.window_start = time.monotonic()
         self.window_frames = 0
         return line
 
     def summary(self):
         elapsed = max(1e-6, time.monotonic() - self.started)
-        return (f'合計 {self.frames} 枚 {self.frames / elapsed:.1f} fps  '
-                f'取得 p50 {percentile(self.captures, 50) * 1000:.0f} ms / '
+        return (f'total {self.frames} frames {self.frames / elapsed:.1f} fps  '
+                f'capture p50 {percentile(self.captures, 50) * 1000:.0f} ms / '
                 f'p95 {percentile(self.captures, 95) * 1000:.0f} ms  '
-                f'受信確認 p50 {percentile(self.acks, 50) * 1000:.0f} ms / '
+                f'ack p50 {percentile(self.acks, 50) * 1000:.0f} ms / '
                 f'p95 {percentile(self.acks, 95) * 1000:.0f} ms')
 
     def restart_window(self):
-        """再接続後は、待っていた時間を fps に含めない。"""
+        """Do not include waiting time in fps after a reconnect."""
         self.window_start = time.monotonic()
         self.window_frames = 0
 
 
 class AdaptiveFrameRate:
-    """画面取得と受信確認の実測から、送信間隔の目標を自動調整する。
+    """Automatically tune the target send interval from measured capture and ACK times.
 
-    目標は実測時間の逆数（端数は四捨五入）で、コンストラクタの上限を超えない。
-    処理が目標より遅いフレームでは待ちを入れないため、実測どおりの可変
-    フレームレートになる。単発の遅れは指数移動平均でならす。
+    The target is the reciprocal of the measured time (rounded), capped by the
+    constructor's maximum. Frames slower than the target are sent without waiting,
+    so the actual frame rate becomes variable as measured. An exponential moving
+    average smooths isolated delays.
     """
 
     SMOOTHING = 0.2
@@ -429,10 +431,10 @@ class AdaptiveFrameRate:
 
 
 class Link:
-    """ペン入力とタッチショートカットの受信スレッド。
+    """Receive thread for pen input and tap shortcuts.
 
-    停止理由と最終座標を保持し、終了時には必ずペンを離す。押下が残ると
-    Krita 側で線が引きっぱなしになるため、解放は finally に置く。
+    Keeps the stop reason and last coordinates, and always lifts the pen on exit.
+    A stuck button would leave a line drawing in Krita, so release is in finally.
     """
 
     def __init__(self, stream, ui, gamma, on_ack=None, screen=None, keyboard=None):
@@ -485,7 +487,7 @@ class Link:
                         try:
                             press_keys(self.keyboard, SHORTCUTS[action])
                         except OSError as exc:
-                            print(f'仮想キーボードの入力に失敗しました: {exc}', file=sys.stderr)
+                            print(f'Virtual keyboard input failed: {exc}', file=sys.stderr)
                     continue
                 point = sample(line, self.gamma, self.screen)
                 self.last = point[:2]
@@ -503,7 +505,7 @@ class Link:
 
 
 def capture_command(output, args=None, probe=False):
-    """選択した取得バックエンドのコマンドを返す。"""
+    """Return the command for the selected capture backend."""
     if isinstance(output, dict) and output.get('capture') == 'maim':
         quality = 8 if probe else max(1, min(10, round(args.quality / 10)))
         geometry = f"{output['width']}x{output['height']}+{output['x']}+{output['y']}"
@@ -516,109 +518,109 @@ def capture_command(output, args=None, probe=False):
 
 
 def capture_probe(output, timeout=3.0):
-    """画面取得バックエンドが実際に 1 枚取れるかを試す。"""
+    """Check whether the capture backend can actually produce one frame."""
     backend = output.get('capture', 'grim') if isinstance(output, dict) else 'grim'
     try:
         data = sp.check_output(capture_command(output, probe=True), timeout=timeout)
     except sp.TimeoutExpired:
-        return False, f'{timeout:g} 秒で返りません（画面スリープか {backend} を確認）'
+        return False, f'no reply in {timeout:g} seconds (check whether the screen is asleep or {backend} is available)'
     except (sp.CalledProcessError, OSError) as exc:
         return False, str(exc)
     if not data.startswith(b'\xff\xd8'):
-        return False, 'JPEG が返りません'
+        return False, 'JPEG was not returned'
     return True, f'{len(data) // 1024} KB'
 
 
 def check(args=None):
-    """依存と環境を読み取り専用で検査する。"""
+    """Check dependencies and environment without modifying anything."""
     rows = []
     notes = []
 
     def add(ok, label, hint=''):
         rows.append((ok, label, hint))
 
-    add(sys.version_info >= (3, 9), f'Python {sys.version.split()[0]}', '3.9 以上が必要')
-    add(bool(shutil.which('systemd-inhibit')), 'systemd-inhibit（画面スリープ抑止）',
-        'systemd の標準コマンドを入れる')
-    for command, hint in (('idevice_id', 'libusbmuxd を入れる'),
-                          ('inetcat', 'libimobiledevice を入れる')):
+    add(sys.version_info >= (3, 9), f'Python {sys.version.split()[0]}', 'Python 3.9 or later is required')
+    add(bool(shutil.which('systemd-inhibit')), 'systemd-inhibit (prevent screen sleep)',
+        'Install the standard systemd command')
+    for command, hint in (('idevice_id', 'install libusbmuxd'),
+                          ('inetcat', 'install libimobiledevice')):
         add(bool(shutil.which(command)), command, hint)
     try:
         import evdev  # noqa: F401
         add(True, 'python-evdev')
     except ImportError:
-        add(False, 'python-evdev', 'python3-evdev / python-evdev を入れる')
+        add(False, 'python-evdev', 'install python3-evdev / python-evdev')
 
     try:
         chosen = monitor()
-        add(True, f'画面 {chosen["name"]} {chosen["width"]}x{chosen["height"]}'
-                  f'（{chosen["capture"]}）',
-            '回転なしの出力を 1 台だけにする')
+        add(True, f'Screen {chosen["name"]} {chosen["width"]}x{chosen["height"]}'
+                  f' ({chosen["capture"]})',
+            'Use exactly one unrotated output')
         ok, detail = capture_probe(chosen)
-        add(ok, f'画面取得 {chosen["capture"]} {detail}',
-            '画面がスリープしていないか、取得ツールとセッションを確認する')
+        add(ok, f'Capture {chosen["capture"]} {detail}',
+            'Check that the display is awake, the capture tool, and the session')
     except SystemExit as exc:
-        add(False, f'画面: {exc}', 'X11 か niri / Hyprland / sway のセッションで実行する')
+        add(False, f'Screen: {exc}', 'Run in an X11, niri, Hyprland, or sway session')
     except (OSError, sp.SubprocessError, json.JSONDecodeError, KeyError) as exc:
-        add(False, f'画面: {exc}', 'デスクトップのセッションで実行する')
+        add(False, f'Screen: {exc}', 'Run in a desktop session')
 
     if shutil.which('idevice_id'):
         try:
             ids = sp.check_output(['idevice_id', '-l']).decode().split()
-            add(len(ids) == 1, f'USB 接続の iOS 端末 {len(ids)} 台',
-                '1 台だけ接続しロックを解除する')
+            add(len(ids) == 1, f'USB-connected iOS devices: {len(ids)}',
+                'Connect exactly one device and unlock it')
         except (OSError, sp.SubprocessError) as exc:
-            add(False, f'idevice_id: {exc}', 'usbmuxd の状態を確認する')
+            add(False, f'idevice_id: {exc}', 'Check the state of usbmuxd')
 
-    add(os.geteuid() != 0, '一般ユーザーで実行', 'root では起動しない')
+    add(os.geteuid() != 0, 'Run as a regular user', 'Do not run as root')
     writable = os.access('/dev/uinput', os.W_OK)
-    notes.append(('OK ' if writable else 'NG ') + '/dev/uinput へ書き込み可能'
-                 + ('' if writable else '  → run.sh から起動すると一時 ACL を追加する（--probe は不要）'))
-    notes.append('iPad の Swift Playgrounds は ▶ で全画面実行する（App Preview は使わない）')
+    notes.append(('OK ' if writable else 'NG ') + '/dev/uinput is writable'
+                 + ('' if writable else '  -> start from run.sh to add a temporary ACL (not needed for --probe)'))
+    notes.append('Run the iPad Swift Playgrounds app full screen with ▶ (do not use App Preview)')
 
     for ok, label, hint in rows:
-        print(f'{"OK " if ok else "NG "} {label}' + (f'  → {hint}' if not ok else ''))
+        print(f'{"OK " if ok else "NG "} {label}' + (f'  -> {hint}' if not ok else ''))
     for line in notes:
         print(line)
     return 0 if all(ok for ok, _, _ in rows) else EXIT_ENV
 
 
 def list_outputs():
-    """出力の名前と位置を出す（GUI と切り分け用）。"""
+    """Print output names and positions (for the GUI and troubleshooting)."""
     for find, capture in ((niri_outputs, 'grim'), (hyprland_outputs, 'grim'),
                           (sway_outputs, 'grim'), (x11_outputs, 'maim')):
         found = find()
         if found is None:
             continue
         for entry in found:
-            mark = '（回転）' if entry['rotated'] else ''
+            mark = ' (rotated)' if entry['rotated'] else ''
             print(f"{entry['name']}  {entry['width']}x{entry['height']}  "
                   f"at {entry['x']},{entry['y']}  [{capture}]{mark}")
         return 0
-    raise SystemExit('画面の出力を取得できません。X11 か niri / Hyprland / sway の'
-                     'セッションで実行してください')
+    raise SystemExit('Cannot capture a screen output. Run an X11, niri, Hyprland, '
+                     'or sway session')
 
 
 def options(argv=None):
     parser = argparse.ArgumentParser(
-        description='FoxPen USB: Linux（Wayland/X11）の画面を iPad に映し、Pencil 入力を仮想ペンへ送る')
-    parser.add_argument('--probe', action='store_true', help='仮想ペンを作らずに値を表示する')
-    parser.add_argument('--check', action='store_true', help='環境を検査して終了する')
+        description='FoxPen USB: mirror a Linux (Wayland/X11) screen to an iPad and send Apple Pencil input to a virtual pen')
+    parser.add_argument('--probe', action='store_true', help='print values without creating a virtual pen')
+    parser.add_argument('--check', action='store_true', help='check the environment and exit')
     parser.add_argument('--auto', action='store_true',
-                        help='待受が無くても待ち、切断後も自動で再接続する（GUI が使う）')
+                        help='wait for a listener and reconnect automatically after disconnects (used by the GUI)')
     parser.add_argument('--fps', type=int, default=60,
-                        help='自動調整する上限 (1-60, 既定 60)')
-    parser.add_argument('--gamma', type=float, default=1.0, help='筆圧のカーブ (0.2-4.0, 既定 1.0)')
-    parser.add_argument('--quality', type=int, default=80, help='JPEG の品質 (1-100, 既定 80)')
+                        help='upper limit for adaptive frame rate (1-60, default 60)')
+    parser.add_argument('--gamma', type=float, default=1.0, help='pressure curve (0.2-4.0, default 1.0)')
+    parser.add_argument('--quality', type=int, default=80, help='JPEG quality (1-100, default 80)')
     parser.add_argument('--scale', type=float, default=1.0,
-                        help='取得時の縮小率 (0.25-1.0, 既定 1.0)。0.75 で帯域と遅延が下がる（X11 は原寸）')
-    parser.add_argument('--output', help='キャプチャする出力名（既定は自動で 1 台を選ぶ）')
-    parser.add_argument('--port', type=int, default=PORT, help='TCP のポート（既定 49321）')
-    parser.add_argument('--ack-timeout', type=float, default=4.0, help='受信確認の待ち時間（秒）')
-    parser.add_argument('--write-timeout', type=float, default=2.0, help='1 枚を書き切る期限（秒）')
-    parser.add_argument('--capture-timeout', type=float, default=3.0, help='画面取得の期限（秒）')
-    parser.add_argument('--stats', action='store_true', help='取得と受信確認の所要時間を表示する')
-    parser.add_argument('--list-outputs', action='store_true', help='出力の一覧を出して終了する')
+                        help='capture scale factor (0.25-1.0, default 1.0). 0.75 reduces bandwidth and latency (X11 sends native size)')
+    parser.add_argument('--output', help='output name to capture (default chooses one automatically)')
+    parser.add_argument('--port', type=int, default=PORT, help='TCP port (default 49321)')
+    parser.add_argument('--ack-timeout', type=float, default=4.0, help='acknowledgement timeout in seconds')
+    parser.add_argument('--write-timeout', type=float, default=2.0, help='deadline to write one frame (seconds)')
+    parser.add_argument('--capture-timeout', type=float, default=3.0, help='screen capture deadline (seconds)')
+    parser.add_argument('--stats', action='store_true', help='show capture and acknowledgement times')
+    parser.add_argument('--list-outputs', action='store_true', help='list outputs and exit')
     args = parser.parse_args(argv)
     if not 0.2 <= args.gamma <= 4:
         parser.error('gamma 0.2 to 4')
@@ -637,7 +639,7 @@ def options(argv=None):
 
 
 class UsbChannel:
-    """usbmuxd の inetcat 越しの 1 本。"""
+    """One USB channel through usbmuxd's inetcat."""
 
     def __init__(self, proc):
         self.proc = proc
@@ -652,7 +654,7 @@ class UsbChannel:
         write_frame(self.fd, payload, timeout)
 
     def stop(self):
-        """読み取りを終わらせる（inetcat を止める）。"""
+        """End reading (stop inetcat)."""
         if self.proc.poll() is None:
             self.proc.terminate()
 
@@ -661,34 +663,34 @@ class UsbChannel:
 
 
 def usb_udid():
-    """USB 接続の iPad を 1 台だけ返す。"""
+    """Return the single USB-connected iPad."""
     try:
         ids = sp.check_output(['idevice_id', '-l']).decode().split()
     except (OSError, sp.SubprocessError) as exc:
-        raise SystemExit(f'idevice_id: {exc}（libusbmuxd と usbmuxd を確認してください）')
+        raise SystemExit(f'idevice_id: {exc} (check libusbmuxd and usbmuxd)')
     if len(ids) != 1:
-        raise SystemExit('USB 接続の iPad を 1 台だけ接続し、ロックを解除してください')
+        raise SystemExit('Connect exactly one USB iPad and unlock it')
     return ids[0]
 
 
 def open_usb(udid, port):
-    """usbmuxd 経由で端末のループバック待受へ 1 本開く。"""
+    """Open one connection to the device's loopback listener through usbmuxd."""
     try:
         proc = sp.Popen(['inetcat', '-u', udid, str(port)],
                         stdin=sp.PIPE, stdout=sp.PIPE)
     except OSError as exc:
-        raise SystemExit(f'inetcat: {exc}（libimobiledevice を確認してください）')
+        raise SystemExit(f'inetcat: {exc} (check libimobiledevice)')
     return UsbChannel(proc)
 
 
 def start_inhibitor():
-    """画面がスリープすると niri が描かず grim が返らない。送っている間だけ抑止する。"""
+    """When the screen sleeps, niri stops drawing and grim returns nothing. Inhibit sleep only while streaming."""
     if not shutil.which('systemd-inhibit'):
         return None
     try:
         return sp.Popen(
             ['systemd-inhibit', '--what=idle', '--who=FoxPen',
-             '--why=画面を iPad に送っている間はスリープさせない', 'sleep', 'infinity'],
+             '--why=do not sleep while sending the screen to the iPad', 'sleep', 'infinity'],
             stdout=sp.DEVNULL, stderr=sp.DEVNULL)
     except OSError:
         return None
@@ -705,10 +707,10 @@ def stop_inhibitor(proc):
 
 
 def read_hello(channel, wait):
-    """FOX1/FOX2 の番号を 1 行待つ。待受でなければ None。
+    """Wait for one FOX1/FOX2 code line. Return None if it is not a listener.
 
-    FOX2 は「接続」ボタンのタップ認証に対応したアプリ。FOX1 は従来の
-    6 桁入力のアプリで、互換のために残している。
+    FOX2 supports the "Connect" button tap authentication. FOX1 uses the
+    legacy six-digit input and is kept for compatibility.
     """
     try:
         if not select.select([channel.reader], [], [], wait)[0]:
@@ -726,11 +728,11 @@ def read_hello(channel, wait):
 
 
 def scan_ports(udid, ports, wait=SCAN_WAIT):
-    """指定の番号を全部調べ、FOX1/FOX2 を返した待受を port -> 接続 で返す。
+    """Scan all given ports and return listeners that reported FOX1/FOX2 as port -> connection.
 
-    全員から番号を聞くので、同じ iPad に App Preview と全画面の両方が
-    待受を張っていても取りこぼさない。どれが画面に見えているかは、
-    その後の AUTH タップ（旧アプリは利用者が入力した 6 桁）で選ぶ。
+    Because every listener is asked for its code, a listener is not missed when
+    both App Preview and full-screen are listening on the same iPad. A later AUTH
+    tap (or the six digits entered for an older app) selects the visible one.
     """
     found = {}
     for port in ports:
@@ -745,7 +747,7 @@ def scan_ports(udid, ports, wait=SCAN_WAIT):
 
 
 def emit_code(candidates, retry=False):
-    """認証待ちを GUI に知らせる。コード自体は画面に出さない。"""
+    """Notify the GUI that authentication is pending. The code itself is not exposed in the event."""
     need_code = any(not candidate['tap'] for candidate in candidates.values())
     tap_ready = any(candidate['tap'] for candidate in candidates.values())
     event('code', value='', count=len(candidates),
@@ -754,15 +756,15 @@ def emit_code(candidates, retry=False):
 
 
 def await_code(args, candidates):
-    """iPad の画面の「接続」タップ（または旧アプリの 6 桁入力）を待つ。
+    """Wait for the iPad screen's "Connect" tap (or six-digit input from an older app).
 
-    待っている間も、まだ開いていない番号に新しい待受が現れていないか
-    探し続ける。プレビューだけが先に待受を張り、後から全画面の番号が
-    出てくる場合でも、その番号を候補に追加できる。
+    While waiting, keep looking for new listeners on ports not opened yet. If App
+    Preview starts a listener first and the full-screen port appears later, that
+    port is added to the candidates.
     """
     emit_code(candidates)
     if sys.stdout.isatty():
-        sys.stdout.write('iPad の画面の「接続」をタップ（古いアプリは6桁を入力） > ')
+        sys.stdout.write('Tap "Connect" on the iPad screen (or enter the six digits for an older app) > ')
         sys.stdout.flush()
     stdin_open = True
     while True:
@@ -790,21 +792,21 @@ def await_code(args, candidates):
                 if any(candidate['tap'] for candidate in candidates.values()):
                     stdin_open = False
                 else:
-                    raise SystemExit('番号が入力されませんでした')
+                    raise SystemExit('No code was entered')
             else:
                 code = line.strip()
                 if code:
-                    # 6 桁の入力は旧アプリ（FOX1）の互換だけ。
-                    # 新アプリ（FOX2）は、必ず AUTH のタップを必要とする。
+                    # Six-digit input is only for the legacy app (FOX1).
+                    # The new app (FOX2) always requires the AUTH tap.
                     match = next((candidate for candidate in candidates.values()
                                   if not candidate['tap'] and candidate['code'] == code), None)
                     if match is not None:
                         return match
                     if not args.auto:
-                        raise SystemExit('番号が一致しません')
+                        raise SystemExit('The code does not match')
                     emit_code(candidates, retry=True)
                     if sys.stdout.isatty():
-                        sys.stdout.write('番号が違います。iPad の画面の番号 > ')
+                        sys.stdout.write('Incorrect code. Enter the code shown on the iPad screen > ')
                         sys.stdout.flush()
         for candidate in list(candidates.values()):
             reader = candidate['channel'].reader
@@ -822,7 +824,7 @@ def await_code(args, candidates):
                 del candidates[candidate['port']]
                 removed = True
             else:
-                # 番号が合わない AUTH。この接続は使わない。
+                # AUTH with a mismatched code. Do not use this connection.
                 candidate['channel'].close()
                 del candidates[candidate['port']]
                 removed = True
@@ -831,8 +833,8 @@ def await_code(args, candidates):
         if removed:
             emit_code(candidates)
 
-        # 待っている間に、別の FoxPen（たとえば全画面実行）が
-        # 新しい番号で待受を張ることがある。まだ開いていない番号だけ見る。
+        # While waiting, another FoxPen (for example, full-screen) may start a
+        # listener with a new code. Only check ports not opened yet.
         try:
             current = usb_udid()
         except SystemExit:
@@ -849,7 +851,7 @@ def await_code(args, candidates):
 
 
 def refresh_capture_output(output, args):
-    """取得に失敗したとき、出力と解像度を読み直す。失敗なら元の設定を使う。"""
+    """On capture failure, re-read the output and resolution. If that fails, use the original setting."""
     try:
         return monitor(args.output)
     except SystemExit:
@@ -857,10 +859,10 @@ def refresh_capture_output(output, args):
 
 
 def stream(channel, link, output, args, stats):
-    """受信確認のたびに 1 枚送る。停止理由を link に残して戻る。
+    """Send one frame after each acknowledgement, and return with the stop reason in link.
 
-    目標fpsは取得と受信確認の実測から自動で決める。処理が目標より遅い
-    ときは待ちを入れず、実測どおりの可変フレームレートで送る。
+    The target fps is determined automatically from measured capture and ACK times.
+    Frames slower than the target are not delayed, so the actual frame rate is variable.
     """
     pacer = AdaptiveFrameRate(args.fps)
     try:
@@ -926,7 +928,7 @@ def stream(channel, link, output, args, stats):
 
 
 def stop_stream(proc):
-    """inetcat を止めてパイプを閉じる。既に終了していても失敗しない。"""
+    """Stop inetcat and close the pipes. Do not fail if it already exited."""
     proc.terminate()
     try:
         proc.wait(timeout=2)
@@ -954,7 +956,7 @@ def run(argv=None):
         raise SystemExit('Run as desktop user')
     chosen = monitor(args.output)
     if chosen['capture'] == 'maim' and args.scale != 1:
-        print('X11（maim）では --scale は使えないため原寸で送ります', file=sys.stderr)
+        print('X11 (maim) cannot use --scale, so frames are sent at native size', file=sys.stderr)
     stats = Stats()
     ports = [args.port + offset for offset in range(SCAN_PORTS)]
     reason = 'user'
@@ -975,14 +977,14 @@ def run(argv=None):
             try:
                 ui = tablet()
             except ImportError:
-                raise SystemExit('python-evdev がありません（各ディストリの python3-evdev を入れる）')
+                raise SystemExit('python-evdev is missing (install python3-evdev for your distribution)')
             stack.callback(ui.close)
             try:
                 keyboard_ui = keyboard()
                 stack.callback(keyboard_ui.close)
             except (ImportError, OSError) as exc:
                 keyboard_ui = None
-                print(f'仮想キーボードを作れません。2本指/3本指タップは無効です: {exc}',
+                print(f'Cannot create the virtual keyboard. Two- and three-finger tap gestures are disabled: {exc}',
                       file=sys.stderr)
         while True:
             try:
@@ -995,9 +997,8 @@ def run(argv=None):
                 continue
             found = scan_ports(udid, ports, SCAN_WAIT)
             if not found:
-                message = (f'{ports[0]}〜{ports[-1]} 番で待ち受けていません。'
-                           'iPad の Swift Playgrounds で ▶ を押して FoxPen を'
-                           '全画面実行し、「USB 待機中」が出ているか確認してください')
+                message = (f"No listener on ports {ports[0]}-{ports[-1]}. In the iPad's Swift Playgrounds, "
+                           'press ▶ to run FoxPen full screen and check that "Waiting for USB" is shown')
                 if not args.auto:
                     raise SystemExit(message)
                 note_wait('app', message)
@@ -1010,7 +1011,7 @@ def run(argv=None):
                     candidate = await_code(args, found)
                     if candidate is None:
                         if not args.auto:
-                            raise SystemExit('待受がなくなりました')
+                            raise SystemExit('The listener disappeared')
                         continue
                     for port, item in found.items():
                         if item is not candidate:
@@ -1020,9 +1021,9 @@ def run(argv=None):
                                 keyboard=keyboard_ui).start()
                     route = 'USB'
                     print(f'Streaming {chosen["name"]} {chosen["width"]}x{chosen["height"]}'
-                          f'（{route} / ミラー / {chosen["capture"]} / {candidate["port"]} 番）'
-                          '  Ctrl+C で停止'
-                          + ('（probe: 仮想ペンなし）' if args.probe else ''))
+                          f' ({route} / mirror / {chosen["capture"]} / port {candidate["port"]})'
+                          '  Press Ctrl+C to stop'
+                          + (' (probe: no virtual pen)' if args.probe else ''))
                     event('streaming', output=chosen['name'],
                           width=chosen['width'], height=chosen['height'],
                           route=route, capture=chosen['capture'], port=candidate['port'])
@@ -1041,20 +1042,20 @@ def run(argv=None):
                 break
             if not args.auto or reason not in RETRY_REASONS:
                 break
-            note_wait('link', f'{REASONS.get(reason, reason)}。自動で再接続します…')
+            note_wait('link', f'{REASONS.get(reason, reason)}. Reconnecting automatically...')
             time.sleep(0.5)
     event('stop', reason=reason, message=REASONS.get(reason, reason))
     if args.stats:
         print(stats.summary())
     if reason != 'user':
-        print(f'停止: {REASONS.get(reason, reason)}', file=sys.stderr)
+        print(f'Stopped: {REASONS.get(reason, reason)}', file=sys.stderr)
         return EXIT_LINK
-    print('停止しました')
+    print('Stopped')
     return 0
 
 
 def interrupt(signum, frame):
-    """SIGTERM も Ctrl+C と同じ経路で片付ける。"""
+    """Handle SIGTERM through the same path as Ctrl+C."""
     raise KeyboardInterrupt
 
 

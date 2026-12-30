@@ -1,7 +1,7 @@
-"""run() の結合テスト。疑似の hyprctl / grim / idevice_id / inetcat で一周させる。
+"""Integration tests for run(). Use fake hyprctl / grim / idevice_id / inetcat for one round trip.
 
-実機も USB も使わず、起動から停止までの経路（6桁の確認、期限付き送信、
-受信確認、停止理由、終了コード、パイプの後始末）を確認する。
+Without hardware or USB, verify the path from start to stop: six-digit confirmation,
+deadline writes, acknowledgement, stop reasons, exit codes, and pipe cleanup.
 """
 import contextlib
 import io
@@ -19,9 +19,9 @@ import foxpen_ui as ui
 
 JPEG_HEX = 'ffd80102ffd9'
 
-# 疑似コマンドの本体。PATH の先頭に置いて本物の代わりに動かす。
+# Bodies of the fake commands. Put them at the front of PATH to run instead of the real ones.
 FAKE = {
-    # 対象機は niri。出力は 1920x1080、回転なし。
+    # The target uses niri. The output is 1920x1080 and not rotated.
     'niri': 'print(\'{"eDP-1": {"name": "eDP-1", "current_mode": 0, '
             '"logical": {"x": 0, "y": 0, "width": 1920, "height": 1080, "scale": 1.0}, '
             '"modes": [{"width": 1920, "height": 1080}]}}\')',
@@ -68,7 +68,7 @@ def fake_path(directory):
 
 @contextlib.contextmanager
 def stdin_text(text):
-    """select で読める本物のパイプを sys.stdin にする。"""
+    """Replace sys.stdin with a real pipe that select can read."""
     read_fd, write_fd = os.pipe()
     try:
         os.write(write_fd, text.encode())
@@ -94,10 +94,10 @@ class RunTests(unittest.TestCase):
                 stdin_text('123456\n'), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = f.run(['--probe', '--fps', '60'])
-        self.assertEqual(code, f.EXIT_LINK, 'inetcat が消えたら通信の停止として 2')
+        self.assertEqual(code, f.EXIT_LINK, 'Report a link stop with exit code 2 when inetcat disappears')
         self.assertIn(f.REASONS['eof'], err.getvalue())
         self.assertIn('Streaming eDP-1 1920x1080', out.getvalue())
-        self.assertEqual(out.getvalue().count('16384 16384 4095 1'), 3, '3 枚ぶんの入力を受けた')
+        self.assertEqual(out.getvalue().count('16384 16384 4095 1'), 3, 'Received input for 3 frames')
 
     def test_multiple_candidates_use_visible_code(self):
         codes = {'49321': '111111', '49322': '222222'}
@@ -108,13 +108,13 @@ class RunTests(unittest.TestCase):
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = f.run(['--probe', '--fps', '60'])
         self.assertEqual(code, f.EXIT_LINK)
-        self.assertIn('49322 番', out.getvalue())
+        self.assertIn('port 49322', out.getvalue())
         events = [json.loads(line) for line in err.getvalue().splitlines()
                   if line.startswith('{')]
         code_events = [e for e in events if e.get('event') == 'code']
         self.assertEqual(code_events[0]['count'], 2)
         self.assertEqual(code_events[0]['ports'], [49321, 49322])
-        self.assertEqual(code_events[0]['value'], '', '画面に出ない番号は送らない')
+        self.assertEqual(code_events[0]['value'], '', 'Do not send the code that is not shown on the screen')
 
     def test_tap_auth_selects_visible_candidate(self):
         env = dict(self.env, FAKE_PORTS='49321,49322',
@@ -125,7 +125,7 @@ class RunTests(unittest.TestCase):
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = f.run(['--probe', '--fps', '60'])
         self.assertEqual(code, f.EXIT_LINK)
-        self.assertIn('49322 番', out.getvalue())
+        self.assertIn('port 49322', out.getvalue())
         events = [json.loads(line) for line in err.getvalue().splitlines()
                   if line.startswith('{')]
         code_events = [e for e in events if e.get('event') == 'code']
@@ -139,7 +139,7 @@ class RunTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()), \
                 self.assertRaises(SystemExit) as caught:
             f.run(['--probe', '--fps', '60'])
-        self.assertEqual(str(caught.exception), '番号が一致しません')
+        self.assertEqual(str(caught.exception), 'The code does not match')
 
     def test_wrong_code(self):
         with patch.dict(os.environ, self.env), \
@@ -147,7 +147,7 @@ class RunTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()), \
                 self.assertRaises(SystemExit) as caught:
             f.run(['--probe'])
-        self.assertEqual(str(caught.exception), '番号が一致しません')
+        self.assertEqual(str(caught.exception), 'The code does not match')
 
     def test_connection_refused_message(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -168,13 +168,13 @@ class RunTests(unittest.TestCase):
         out = io.StringIO()
         with patch.dict(os.environ, self.env), contextlib.redirect_stdout(out):
             f.run(['--check'])
-        self.assertIn('OK  画面 eDP-1 1920x1080（grim）', out.getvalue())
-        self.assertIn('OK  画面取得 grim', out.getvalue())
-        self.assertIn('USB 接続の iOS 端末 1 台', out.getvalue())
+        self.assertIn('OK  Screen eDP-1 1920x1080 (grim)', out.getvalue())
+        self.assertIn('OK  Capture grim', out.getvalue())
+        self.assertIn('USB-connected iOS devices: 1', out.getvalue())
 
 
 class SessionTests(unittest.TestCase):
-    """GUI が使う Session で、実物の foxpen.py を一周させる。"""
+    """Run the real foxpen.py end to end through the Session used by the GUI."""
 
     def test_gui_contract(self):
         events, lines, exits = [], [], []
@@ -197,7 +197,7 @@ class SessionTests(unittest.TestCase):
             try:
                 self.assertTrue(
                     wait(lambda: any(e.get('event') == 'code' for e in events)),
-                    f'番号のイベントが来ない: {events} {lines}')
+                    f'No code event: {events} {lines}')
                 codes = [e for e in events if e.get('event') == 'code']
                 self.assertEqual(codes[0]['count'], 1)
                 self.assertEqual(codes[0]['ports'], [49321])
@@ -205,26 +205,26 @@ class SessionTests(unittest.TestCase):
                 self.assertTrue(session.send_code('123456'))
                 self.assertTrue(
                     wait(lambda: any(e.get('event') == 'streaming' for e in events)),
-                    f'転送が始まらない: {events} {lines}')
+                    f'Streaming did not start: {events} {lines}')
                 self.assertTrue(
                     wait(lambda: len([e for e in events if e.get('event') == 'code']) >= 2),
-                    f'切断後に再接続しない: {events} {lines}')
+                    f'Did not reconnect after disconnect: {events} {lines}')
                 self.assertTrue(any(e.get('event') == 'waiting' for e in events))
                 self.assertTrue(session.send_code('123456'))
                 self.assertTrue(
                     wait(lambda: len([e for e in events
                                       if e.get('event') == 'streaming']) >= 2),
-                    f'再接続後の転送が始まらない: {events} {lines}')
+                    f'Streaming did not restart after reconnect: {events} {lines}')
                 session.stop()
-                self.assertTrue(wait(lambda: bool(exits)), f'停止できない: {events} {lines}')
+                self.assertTrue(wait(lambda: bool(exits)), f'Could not stop: {events} {lines}')
             finally:
                 session.close()
 
         codes = [e for e in events if e.get('event') == 'code']
         self.assertEqual([code['count'] for code in codes[:2]], [1, 1])
         kinds = [e.get('event') for e in events]
-        self.assertIn('streaming', kinds, f'転送が始まらない: {lines}')
-        self.assertEqual(exits, [0], 'GUI の停止は SIGTERM を正常終了として扱う')
+        self.assertIn('streaming', kinds, f'Streaming did not start: {lines}')
+        self.assertEqual(exits, [0], 'GUI stop treats SIGTERM as a normal exit')
         self.assertTrue(any(line.startswith('16384 16384') for line in lines), lines)
 
 

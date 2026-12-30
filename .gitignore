@@ -3,7 +3,7 @@ __pycache__/
 .DS_Store
 # site
 site/foxpen.zip
-# iOS の符号なし IPA を作る CI の中間ファイル
+# Intermediate files for building the unsigned iOS IPA in CI
 build/
 Payload/
 dist/

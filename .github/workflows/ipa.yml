@@ -1,13 +1,13 @@
-name: リリースビルド（IPA / AppImage）
+name: Release build (IPA / AppImage)
 
-# Swift Playgrounds を使わずに起動できる符号なし .ipa を作る。
-# macOS ランナーは無料枠の消費が大きいので、手動実行と版タグだけで回す。
-# 署名は AltStore / SideStore / Sideloadly などのサイドロード側で行う。
+# Build an unsigned .ipa that runs without Swift Playgrounds.
+# macOS runner minutes are limited, so run only manually or on release tags.
+# Signing is handled by the sideloading tool, such as AltStore / SideStore / Sideloadly.
 on:
   workflow_dispatch:
     inputs:
       runner:
-        description: "macOS ランナー。arm64 が混雑しているときは Intel も試せる"
+        description: "macOS runner. Try Intel when arm64 is busy"
         type: choice
         default: macos-15-intel
         options:
@@ -16,7 +16,7 @@ on:
           - macos-15-intel
           - macos-26-intel
       publish_release:
-        description: "成功後にGitHub ReleaseへIPA・AppImageとsha256をアップロードする"
+        description: "Upload the IPA, AppImage, and sha256 to a GitHub Release after success"
         type: boolean
         default: true
   push:
@@ -50,8 +50,8 @@ jobs:
           XCODEGEN_SHA256: "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
         run: |
           set -euo pipefail
-          # Intel の Homebrew には bottle がなくソースビルドになるため、
-          # 公式のユニバーサルバイナリを固定版・チェックサム付きで使う。
+          # Intel Homebrew has no bottle and would build from source, so use the official
+          # universal binary at a pinned version with a checksum.
           curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
             "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
           echo "${XCODEGEN_SHA256}  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
@@ -68,7 +68,7 @@ jobs:
           build=$(sed -n 's/.*bundleVersion: "\([0-9][0-9]*\)".*/\1/p' \
             FoxPen.swiftpm/Package.swift | head -1)
           if [ -z "$version" ] || [ -z "$build" ]; then
-            echo "::error::Package.swift から版を読めませんでした" >&2
+            echo "::error::Could not read the version from Package.swift" >&2
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -107,7 +107,7 @@ jobs:
           app=$(find build/Build/Products/Release-iphoneos \
             -maxdepth 1 -name 'FoxPen.app' -print -quit)
           if [ -z "$app" ]; then
-            echo "::error::ビルド結果に FoxPen.app がありません" >&2
+            echo "::error::The build output does not contain FoxPen.app" >&2
             exit 1
           fi
           echo "App bundle: $app"
@@ -144,7 +144,7 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             tag="$GITHUB_REF_NAME"
             if [ "$tag" != "v$VERSION" ]; then
-              echo "::error::タグ $tag と Package.swift の版 $VERSION が一致しません" >&2
+              echo "::error::Tag $tag does not match Package.swift version $VERSION" >&2
               exit 1
             fi
           else
@@ -176,7 +176,7 @@ jobs:
             echo
             echo "- Version: ${{ steps.version.outputs.version }} (${{ steps.version.outputs.build }})"
             echo "- File: ${{ steps.package.outputs.ipa }}"
-            echo "- Sideload 側で Apple ID による署名を行う（この IPA は符号なし）"
+            echo "- Sideloading tools sign the IPA with an Apple ID (this IPA is unsigned)"
           } >> "$GITHUB_STEP_SUMMARY"
 
   appimage:
@@ -195,7 +195,7 @@ jobs:
           version=$(sed -n 's/.*displayVersion: "\([0-9][0-9.]*\)".*/\1/p' \
             FoxPen.swiftpm/Package.swift | head -1)
           if [ -z "$version" ]; then
-            echo "::error::Package.swift から版を読めませんでした" >&2
+            echo "::error::Could not read the version from Package.swift" >&2
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -238,7 +238,7 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             tag="$GITHUB_REF_NAME"
             if [ "$tag" != "v$VERSION" ]; then
-              echo "::error::タグ $tag と Package.swift の版 $VERSION が一致しません" >&2
+              echo "::error::Tag $tag does not match Package.swift version $VERSION" >&2
               exit 1
             fi
           else
@@ -256,5 +256,5 @@ jobs:
             echo
             echo "- Version: ${{ steps.version.outputs.version }}"
             echo "- File: FoxPen-USB-${{ steps.version.outputs.version }}-x86_64.AppImage"
-            echo "- 実行するとユーザー領域へ展開し、メニューとユーザーサービスを登録する"
+            echo "- Running it extracts into the user's home directory and registers the menu and user service"
           } >> "$GITHUB_STEP_SUMMARY"

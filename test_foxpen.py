@@ -1,4 +1,4 @@
-"""foxpen.py の単体テスト。実機と USB がなくても全て通る。"""
+"""Unit tests for foxpen.py. All pass without hardware or a USB connection."""
 import contextlib
 import io
 import json
@@ -23,8 +23,8 @@ class SampleTests(unittest.TestCase):
 
     def test_gamma(self):
         self.assertGreater(f.sample(b'P 0 0 .5 1', .7)[2], 2048)
-        self.assertEqual(f.sample(b'P 0 0 0 1', 1)[2], 1, '接触中は最低値 1 を出す')
-        self.assertEqual(f.sample(b'P 0 0 0 0', 1)[2], 0, '離したら 0')
+        self.assertEqual(f.sample(b'P 0 0 0 1', 1)[2], 1, 'Reports the minimum value 1 while touching')
+        self.assertEqual(f.sample(b'P 0 0 0 0', 1)[2], 0, 'Reports 0 after release')
 
     def test_invalid(self):
         for data in (b'P nan 0 0 1', b'P 1 0 1.1 1', b'P 0 -1 1 0', b'P 0 0 1 2', b'X',
@@ -65,7 +65,7 @@ class WriteTests(unittest.TestCase):
         started = time.monotonic()
         with self.assertRaises(TimeoutError):
             f.write_frame(self.write_fd, b'x' * (4 << 20), 0.2)
-        self.assertLess(time.monotonic() - started, 2.0, '期限を過ぎても戻らない')
+        self.assertLess(time.monotonic() - started, 2.0, 'Does not return after the deadline')
 
 
 class LinkTests(unittest.TestCase):
@@ -77,7 +77,7 @@ class LinkTests(unittest.TestCase):
             call('ui', (32767, 0, 4095, 1)),
             call('ui', (16384, 16384, 0, 0)),
             call('ui', (16384, 16384, 0, 0)),
-        ], '最後の 1 組は必ずペンを離す')
+        ], 'The final event pair always releases the pen')
         self.assertEqual(link.reason, 'eof')
         self.assertTrue(link.stop.is_set())
 
@@ -135,7 +135,7 @@ class LinkTests(unittest.TestCase):
 
 
 class FakeChannel:
-    """stream() 用の最小の相手。実プロセスもソケットも使わない。"""
+    """Minimal peer for stream(). Uses no real process or socket."""
 
     def __init__(self, alive=True):
         self._alive = alive
@@ -153,7 +153,7 @@ class FakeChannel:
 
 
 class AutoAckLink:
-    """stream() 用の受信側。ACK と停止をテストから制御する。"""
+    """Receiver for stream(). Controls ACK and stop from the test."""
 
     def __init__(self):
         self.ready = threading.Event()
@@ -169,7 +169,7 @@ class AutoAckLink:
 
 
 class AutoAckChannel(FakeChannel):
-    """送信したらすぐ ACK を返し、指定枚数で stream() を止める。"""
+    """ACK immediately after a send, and stop stream() after the specified number of frames."""
 
     def __init__(self, link, limit):
         super().__init__()
@@ -189,8 +189,8 @@ class StreamTests(unittest.TestCase):
         self.args = f.options([])
         self.args.write_timeout = 0.5
         self.stats = f.Stats()
-        # 再取得で実行環境のディスプレイを触らないよう、既定は失敗させる。
-        self.monitor = patch.object(f, 'monitor', side_effect=SystemExit('テスト'))
+        # By default, make re-capture fail so tests do not touch the host display.
+        self.monitor = patch.object(f, 'monitor', side_effect=SystemExit('test'))
         self.monitor.start()
         self.addCleanup(self.monitor.stop)
         self.capture_wait = patch.object(f, 'CAPTURE_RETRY_WAIT', 0)
@@ -206,7 +206,7 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(self.stats.frames, 1)
 
     def test_grim_includes_cursor(self):
-        """ミラー画像に PC のマウスカーソルを含める。"""
+        """Include the PC mouse cursor in the mirrored image."""
         link = f.Link(io.BytesIO(b''), None, 1)
         self.args.ack_timeout = 0.05
         with patch.object(f.sp, 'check_output', return_value=JPEG) as capture:
@@ -256,7 +256,7 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(capture.call_count, 2)
 
     def test_capture_retry_refreshes_screen(self):
-        """解像度・出力が変わったら取得し直して座標系も更新する。"""
+        """Re-read the output and update coordinates when resolution or output changes."""
         link = f.Link(io.BytesIO(b''), None, 1,
                       screen={'name': 'old', 'width': 800, 'height': 600,
                               'x': 0, 'y': 0, 'capture': 'grim'})
@@ -286,7 +286,7 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(link.reason, 'write')
 
     def test_ack_time_excludes_pacing_sleep(self):
-        """fps の待ち時間を受信確認へ含めず、待つ前に ACK を測る。"""
+        """Do not include the fps pacing wait in ACK time; measure ACK before waiting."""
         link = AutoAckLink()
         channel = AutoAckChannel(link, limit=2)
         args = f.options(['--fps', '5'])
@@ -317,7 +317,7 @@ class OptionTests(unittest.TestCase):
                 f.options(argv)
 
     def test_removed_options(self):
-        """Wi-Fi・拡張・回転のオプションは 0.6 で消した。"""
+        """Wi-Fi, extended display, and rotation options were removed in 0.6."""
         for argv in (['--mode', 'extend'], ['--rotation', '90'],
                      ['--transport', 'wifi'], ['--host', '192.168.2.23']):
             with self.assertRaises(SystemExit, msg=argv), contextlib.redirect_stderr(io.StringIO()):
@@ -325,7 +325,7 @@ class OptionTests(unittest.TestCase):
 
 
 class OutputTests(unittest.TestCase):
-    """niri と Hyprland の出力情報を同じ形にそろえ、1 台に絞れることを確認する。"""
+    """Check that niri and Hyprland output data is normalized and reduced to one output."""
     NIRI = {'name': 'eDP-1', 'current_mode': 0,
             'logical': {'x': 0, 'y': 0, 'width': 1920, 'height': 1080, 'scale': 1.0},
             'modes': [{'width': 1920, 'height': 1080, 'refresh_rate': 60000}]}
@@ -402,13 +402,13 @@ class OutputTests(unittest.TestCase):
         with patch.object(f, 'niri_outputs', return_value=self.TWO):
             with self.assertRaises(SystemExit) as caught:
                 f.monitor()
-        self.assertIn('1 台', str(caught.exception))
+        self.assertIn('exactly one output', str(caught.exception))
 
     def test_monitor_rejects_rotation(self):
         with patch.object(f, 'niri_outputs', return_value=[dict(self.ONE[0], rotated=True)]):
             with self.assertRaises(SystemExit) as caught:
                 f.monitor()
-        self.assertIn('回転', str(caught.exception))
+        self.assertIn('rotated', str(caught.exception))
 
     def test_niri_falls_back_to_hyprland(self):
         with patch.object(f, 'niri_outputs', return_value=None), \
@@ -432,7 +432,7 @@ class OutputTests(unittest.TestCase):
                 patch.object(f, 'wayland_session', return_value=True):
             with self.assertRaises(SystemExit) as caught:
                 f.monitor()
-        self.assertIn('未対応', str(caught.exception))
+        self.assertIn('not supported', str(caught.exception))
 
     def test_no_compositor(self):
         with patch.object(f, 'niri_outputs', return_value=None), \
@@ -478,7 +478,7 @@ class CaptureCommandTests(unittest.TestCase):
 
 
 class MappingTests(unittest.TestCase):
-    """--output で選んだ出力の矩形へ座標を写す。"""
+    """Map coordinates to the rectangle of the output selected with --output."""
 
     def test_single_output_is_identity(self):
         screen = {'name': 'eDP-1', 'width': 1920, 'height': 1080, 'x': 0, 'y': 0,
@@ -494,7 +494,7 @@ class MappingTests(unittest.TestCase):
         self.assertEqual(left, round(32767 * 1920 / 3200))
         self.assertEqual(right, 32767)
         self.assertEqual(top, 0)
-        self.assertLess(bottom, 32767)  # 800/1080 の高さ
+        self.assertLess(bottom, 32767)  # height from 800/1080
 
 
 class StatsTests(unittest.TestCase):
@@ -563,11 +563,11 @@ class ReasonTests(unittest.TestCase):
 
 class CheckTests(unittest.TestCase):
     def test_evdev_installed_row(self):
-        """--check は evdev がある環境でも引数不足で落ちない。"""
+        """--check does not crash on insufficient arguments even when evdev is installed."""
         output = io.StringIO()
         with patch.dict(sys.modules, {'evdev': types.ModuleType('evdev')}), \
                 patch.object(f.shutil, 'which', return_value=None), \
-                patch.object(f, 'monitor', side_effect=SystemExit('画面なし')), \
+                patch.object(f, 'monitor', side_effect=SystemExit('no screen')), \
                 contextlib.redirect_stdout(output):
             f.check()
         self.assertIn('OK  python-evdev', output.getvalue())

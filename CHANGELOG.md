@@ -1,322 +1,172 @@
-# 変更履歴
+# Changelog
+
+## 0.12.0 — 2026-12-30
+
+**English throughout, and finger gestures now follow a strict tap-priority model.**
+
+- The app UI, PC GUI, CLI messages, docs, tests, CI, installer scripts, and website are in English. The design document is now `DESIGN.md`.
+- **Finger input.** The settings button moved into the UIKit input view so SwiftUI gestures cannot consume direct finger touches. Stale Apple Pencil state is cleared on the next touch. Palm classification compares contact sizes and keeps an established finger/palm classification stable for the life of a touch. Two-finger zoom, rotation, and pan no longer depend on `maxFingers` remaining 2.
+- **Three-finger pan.** Dragging with three fingers pans the display. A three-finger tap still sends redo.
+- **Tap priority.** Two-finger tap sends undo (Ctrl+Z) and three-finger tap sends redo (Ctrl+Shift+Z). While a tap is still possible, the display is not changed at all. Two-finger zoom, rotation, and pan begin only after the fingers move more than 8 pt (per finger, midpoint, or inter-finger distance) or rotate more than 4°. Three-finger pan uses the same 8 pt movement boundary. Crossing either boundary turns the gesture into a transform, and no tap action is sent.
+- **Rotation dead band.** Rotation starts after 4° and uses the same value to prevent finger jitter from shaking the display. Rotation requires the two fingers to be more than 12 pt apart.
+- **Tests and builds.** The Linux suite has 113 tests. The iPad app is 0.12.0 build 22 with MinimumOSVersion 16.0; it is unsigned and iPad-only. Gesture behavior was validated on an iPad by the maintainer; iPadOS 16-specific device testing remains incomplete.
+- **Compatibility.** The FOX1 / FOX2 / AUTH / P / K protocol is unchanged from 0.11.0. The touch and gesture changes are in the iPad app.
 
 ## 0.11.0 — 2026-12-30
 
-**Apple Pencil を画面から離せば、手のひらを置いたままでも指の操作が効くようにした。
-PC 側は画面取得と USB の受信確認を実測してフレームレートを自動調整する。**
+**With Apple Pencil lifted, finger gestures work while a palm rests on the screen. The PC adjusts frame rate from measured capture and USB acknowledgement times.**
 
-- iPad アプリ 0.11.0（build 17）: パームリジェクションがオンのとき、手のひらと判定した
-  接触だけを理由に指ジェスチャー全体を止めていた処理を削除した。Apple Pencil が触れて
-  いる間は従来どおり指の操作を止める。Apple Pencil が画面に触れていなければ、
-  1本指描画モードかどうかに関係なく、手のひらを置いたまま2本指の拡大・回転・移動と
-  2本/3本指タップを使える。パームリジェクションをオフにすると大きな接触も指として扱う
-- PC は画面取得と受信確認の実測から送信間隔の目標fpsを自動で決める。1枚の処理時間の
-  逆数を目標にし、`--fps` の上限（既定60）を超えない。処理が目標より遅いフレームでは
-  待ちを入れず、実際の fps は可変になる。受信確認は送信直後から測り、fps の待ち時間を
-  含めない
-- `--fps` の既定を24から60へ変更した。GUI の保存済み設定が旧既定の24のままなら、
-  0.11.0 で一度だけ60へ移行する。0.11.0 の GUI で明示的に24にした設定はそのままにする。
-  GUI の「上限 fps（自動調整）」と `--stats` で、実際の fps、取得、受信確認を確認できる
-- この検証機（niri）で grim の取得だけを反復計測したところ、p50 が約38ms（26fps）のときと
-  約65ms（15fps）のときがあった。受信確認が小さくても画面取得が fps の上限になる場合が
-  あるため、`--stats` で取得と受信確認を分けて確認できるようにしている。`--scale` を
-  下げても取得が速くなるとは限らない
-- テストは 110 件。パーム分岐のソース回帰テスト、受信確認時間がfps待ちを含まないこと、
-  実測からの目標fps計算、旧GUI設定の移行、GUIコマンドの既定値を追加した。
-  GitHub Actions の macOS 15 Intel ランナー（Xcode 16.4）で iOS 16 向けビルドに成功し、
-  IPA は 0.11.0/build 17、MinimumOSVersion 16.0、iPad 専用、符号なしを確認した
-- GitHub Actions の macOS 15 Intel ランナー（Xcode 16.4）で IPA、Linux ランナーで
-  AppImage をビルドし、Release v0.11.0 に添付した。AppImage の同梱 PC ファイルが
-  リポジトリと一致すること、隔離 HOME での AppImage と `FOXPEN_REF=v0.11.0` の
-  curl 導入を確認した。ThinkPad の PC と Web サイトにも配備した
-- 互換性: FOX1/FOX2/AUTH/P/K の形式は 0.10.0 から変えない。iPad アプリ 0.10.0 と
-  PC 0.11.0、iPad アプリ 0.11.0 と PC 0.10.0 を組み合わせても同じ形式で動く。
-  フレームレート自動調整は PC 側だけの変更
-- iPadOS 16 実機でのパーム中の指操作は未確認。従来どおり Apple Pencil が触れている間は
-  指の操作を止める
+- iPad app 0.11.0 (build 17): removed the branch that stopped all finger gestures whenever any contact was classified as a palm. While Apple Pencil touches the screen, finger input is still stopped. When Apple Pencil is away, two-finger zoom, rotation, and pan and two-/three-finger taps work with a palm resting, regardless of one-finger drawing mode. Turning palm rejection off treats large contacts as fingers.
+- The PC computes a target frame interval from capture time and acknowledgement round-trip time. It uses the reciprocal of an exponential moving average of the work time and never exceeds the `--fps` upper limit (default 60). Frames slower than the target are sent without waiting, so actual fps is variable. Acknowledgement time is measured before the fps wait and does not include it.
+- `--fps` default changed from 24 to 60. A saved GUI value that is still the old default 24 is raised to 60 once by 0.11.0. A value explicitly set to 24 in the current GUI is kept. The GUI label and `--stats` show fps, capture, and ACK times.
+- On the reference machine (niri), grim capture alone had a p50 of about 38 ms (26 fps) at one time and about 65 ms (15 fps) at another. Even with a small ACK time, capture can limit fps. `--stats` reports the two separately. Lowering `--scale` does not necessarily make capture faster.
+- Tests: 110. Added source regression coverage for the palm branch, ACK timing excluding fps waits, target fps calculation, migration of the old GUI default, and GUI command defaults.
+- Built IPA and AppImage on GitHub Actions (macOS 15 Intel, Xcode 16.4; Linux runner) and attached them to Release v0.11.0. Verified that bundled PC files match the repository, and tested AppImage and `FOXPEN_REF=v0.11.0` curl installs in isolated home directories. Deployed to the ThinkPad and website.
+- Compatibility: FOX1 / FOX2 / AUTH / P / K formats unchanged from 0.10.0. iPad app 0.10.0 with PC 0.11.0, and iPad app 0.11.0 with PC 0.10.0, still interoperate. Adaptive frame rate is a PC-side change.
+- iPadOS 16 device validation for palm-with-finger gestures remains unconfirmed.
 
 ## 0.10.0 — 2026-12-29
 
-**iPadOS 16 以降の iPad 全機種と、汎用スタイラスの1本指描画・固定筆圧に対応した。**
+**Support all iPads with iPadOS 16 or later, one-finger generic-stylus drawing, and fixed pressure.**
 
-- iPad アプリ 0.10.0（build 16）: 最低OSを iPadOS 16 に下げ、iPadOS 16 に更新できる
-  iPad 全機種を対象にした（iPhone は対象外）。iOS 17 専用の SwiftUI 呼び出しを置き換えた。
-  iPadOS 16 の古い Swift Playgrounds で zip を開けない場合は IPA を使う
-- 汎用スタイラス（iPadOS から指タッチとして届くもの）と指1本で描く「1本指でも描く」を
-  設定に追加した（既定オフ）。Apple Pencil は設定に関係なく即時に描く。1本指描画は約80ms
-  待って始まり、その間の移動も記録する。2本目の指が来たら保留を破棄して2本指操作へ移り、
-  1本指描画の開始後に2本目の指を置くと短い線が残ることがある
-- パームリジェクションがオンで1本指描画モードのとき、Apple Pencil を使っていなければ、
-  手のひらと判定した接触を無視して描画と2本指操作を続ける。Apple Pencil が触れている間は
-  従来どおり指の操作を止める。パームリジェクションをオフにすると大きな接触も指として扱う
-- 固定筆圧を追加した。筆圧が取れないペン（USB-C の Apple Pencil や筆圧非対応の汎用
-  スタイラス）は「筆圧が取れないペンの強さ」（5〜100%、既定50%）を送る。固定値は筆圧
-  カーブを通さず、PC 側の `--gamma` は掛かる。筆圧の有無を自動判定できない、または値が
-  不安定な場合は「常に固定筆圧で描く（筆圧を使わない）」をオンにできる
-- 新しい設定3項目（1本指描画、固定筆圧、常に固定筆圧）を UserDefaults に保存する。
-  固定筆圧は起動時に5〜100%へ検査・修復する。「筆圧をリセット」は筆圧カーブ・固定筆圧・
-  常に固定筆圧を既定に戻す。筆圧テスト画面は固定筆圧モードのとき注記を出す
-- テストは 98 件。Linux 側のテストは成功した。iPadOS 16 の最低OSと FoxPen.txt の同期を
-  確認するテストを追加した。iOS 16 向けのビルドは GitHub Actions の macOS ランナー
-  （macOS 15・Xcode 16.4）で成功した。iPadOS 16 実機での汎用スタイラス・1本指描画・パーム・
-  固定筆圧と、iPad 全機種での動作は実機未確認
-- GitHub Actions の macOS 15 Intel ランナー（Xcode 16.4）で IPA、Linux ランナーで
-  AppImage をビルドし、Release v0.10.0 に添付した。IPA は 0.10.0/build 16、
-  MinimumOSVersion 16.0、iPad 専用を確認した
-- 互換性: FOX1/FOX2/AUTH/P/K の形式は 0.9.0 から変えない。0.10.0 の iPad アプリは
-  PC 0.8.0 以降と接続できる。PC 0.10.0 も同じ。1本指描画は同じ P 行を使う。PC 側は
-  版表示以外の変更がない
-- Wi-Fi は引き続き実装していない。現行プロトコルは認証・暗号化のない平文の TCP であり、
-  TLS・ペアリング・操作の認証と実機計測が揃うまで LAN に広げない
+- iPad app 0.10.0 (build 16): lowered the minimum OS from iPadOS 17 to iPadOS 16, targeting every iPad that can run iPadOS 16 (iPhone excluded). Replaced iOS 17-only SwiftUI calls. Use the IPA if older Swift Playgrounds on iPadOS 16 cannot open the ZIP.
+- Added `Draw with one finger` for generic styluses reported as finger touches and for drawing with a finger (default off). Apple Pencil always draws immediately. One-finger drawing waits about 80 ms and records movement during the wait. If a second finger arrives, the pending drawing is discarded and two-finger gestures take over. If the second finger arrives after drawing starts, a short line can remain.
+- With palm rejection on and one-finger drawing mode, contacts classified as palms are ignored while Apple Pencil is not in use, so drawing and two-finger gestures continue. While Apple Pencil touches the screen, finger input stops. Turning palm rejection off treats large contacts as fingers.
+- Added fixed pressure. Pens without force (Apple Pencil (USB-C) and generic styluses without pressure) send `Pressure for pens without force` (5–100%, default 50%). The fixed value bypasses the pressure curve; PC `--gamma` still applies. When force detection is unavailable or unstable, `Always use fixed pressure (ignore force)` can be enabled.
+- The three new settings (one-finger drawing, fixed pressure, always fixed pressure) are saved in UserDefaults. Fixed pressure is validated and repaired at launch within 5–100%. `Reset pressure` restores the pressure curve, fixed pressure, and fixed-pressure mode to defaults. The pressure test notes fixed-pressure mode.
+- Tests: 98. Added checks for minimum iPadOS 16 and `FoxPen.txt` synchronization. Built for iOS 16 on GitHub Actions (macOS 15, Xcode 16.4). iPadOS 16 device validation for generic stylus, one-finger drawing, palm rejection, and fixed pressure, plus validation across all iPad models, remains incomplete.
+- Built IPA on macOS 15 Intel (Xcode 16.4) and AppImage on Linux, and attached them to Release v0.10.0. Verified IPA 0.10.0/build 16, MinimumOSVersion 16.0, and iPad-only.
+- Compatibility: FOX1 / FOX2 / AUTH / P / K formats unchanged from 0.9.0. The 0.10.0 iPad app connects to PC 0.8.0 or later, and PC 0.10.0 does the same. One-finger drawing uses the same `P` lines. The PC side has no changes other than version display.
+- Wi-Fi remains unimplemented. The protocol is plaintext TCP without authentication or encryption; it will not be extended to LAN until TLS, pairing, operation authentication, and device measurements are in place.
 
 ## 0.9.0 — 2026-12-29
 
-**2本指回転、パームリジェクション、筆圧調整と自己検証・自己修復を追加した。**
+**Added two-finger rotation, palm rejection, pressure adjustment, self-check, and self-repair.**
 
-- iPad アプリ 0.9.0（build 15）: 2本指のピンチ・パンに回転を追加した。回転は iPad 内の
-  表示だけで、PC の画面と Krita のキャンバスは変わらない。Apple Pencil の座標は回転・
-  拡大・移動を打ち消して PC へ送る。設定シートに回転スライダーと「表示をリセット」を追加した
-- 2本指回転には約 0.03 ラジアン（約 1.7 度）のデッドゾーンを置き、指のわずかなぶれで
-  画面が揺れないようにした。回転角は -180〜180 度の範囲で保存する
-- パームリジェクションを追加した。Apple Pencil が触れている間、または手のひらと判定した
-  接触がある間は、指のピンチ・回転・タップを中止し、ペンの描画だけを受け付ける。
-  パームは `UITouch.majorRadius` が設定値より大きい接触として判定する（既定 30 pt、
-  18〜60 pt で調整可能）。これは OS のパームリジェクションを置き換える保証ではなく、
-  iPadOS が大きな接触を届けない場合は OS 側の判定に従う
-- 筆圧カーブを追加した。`反応し始める力`、`最大になる力`、`カーブ`、`強さ` の4つを
-  設定画面のグラフとスライダーで調整できる。既定値は 0〜1 の線形で、従来の送信値と同じ。
-  PC 側の `--gamma` も従来どおり掛かる
-- 筆圧テスト・自動調整画面を追加した。専用画面で Apple Pencil の力を記録し、観測した
-  最小・最大から反応範囲を設定できる。12 サンプル以上、観測幅 8% 以上、最小 70% 以下、
-  最大 10% 以上、最大が 100% 以下のときに自動調整できる。テストは PC に送信しない
-- 自己診断画面を追加した。設定値の有限性・範囲・筆圧の最小最大の間隔、筆圧カーブの
-  単調性、表示変換の座標往復と2本指ジェスチャーのアンカーを検査し、項目ごとに結果を表示する
-- 設定値は起動時に検査し、不正値を自動で修復して保存する。修復した項目を設定シートに表示し、
-  手動の再検査と再修復もできる
-- 接続の自己修復を強化した。iPad 側は待受ポートの失敗時に次のポートへ移り、全ポートが
-  塞がっているときは 2 秒から倍増させて最大 30 秒の間隔で自動再試行する。画像は宣言長と
-  解像度を検査し、不正なら接続を切り直す。接続が変わったらタッチの追跡状態をリセットする
-- PC 側は画面取得に失敗したとき 0.15 秒待って最大2回再試行する。最初の失敗で出力と
-  解像度を検出し直し、変わっていれば座標系を更新する。2回再試行しても失敗した場合は
-  従来どおり `capture` で停止する
-- `foxpen_watch.py` は既存のセッション変数を保ったまま、実行中のコンポジタから
-  Wayland / X11 の不足した環境変数を補う。Wayland と X11 を混ぜず、Wayland を優先する。
-  Xwayland のプロセスが持つ内部 Wayland ソケット（`xwls-*`）は通常の表示先に使わない
-- テストは 96 件。画面取得の再試行と出力再検出、watch のセッション環境補完
-  （Xwayland の内部ソケット除外を含む）のテストを追加した
-- GitHub Actions の macOS ランナーで IPA、Linux ランナーで AppImage をビルドし、
-  Release v0.9.0 に添付した
-- 回転・パームリジェクション・筆圧テストの iPad 実機確認は未実施。PC の取得再試行と
-  セッション環境補完は Python のテストで確認する
-- 互換性: 0.9.0 の iPad アプリは PC 0.8.0 以降と接続できる。2本指/3本指タップの `K` 行は
-  0.8.0 で追加したプロトコルなので、PC が 0.7.1 以前だと接続が切れる。PC だけ 0.9.0 に
-  しても古い iPad アプリの画面転送は続けられる
-- Wi-Fi は引き続き実装していない。現行プロトコルは認証・暗号化のない平文の TCP であり、
-  TLS・ペアリング・操作の認証と実機計測が揃うまで LAN に広げない
+- iPad app 0.9.0 (build 15): added rotation to two-finger pinch and pan. Rotation affects only the iPad display; the PC screen and Krita canvas are unchanged. Apple Pencil coordinates are inverse-transformed before sending. Added a rotation slider and `Reset view` to the settings sheet.
+- Two-finger rotation has a dead zone of about 0.03 radians (about 1.7°) so small finger movement does not shake the display. Rotation is stored in the -180° to 180° range.
+- Added palm rejection. While Apple Pencil touches, or while a contact is classified as a palm, finger pinch, rotation, and taps are cancelled and only pen drawing is accepted. A palm is a contact with `UITouch.majorRadius` above the configured size (default 30 pt, adjustable from 18 to 60 pt). This is not a replacement for the OS palm rejection; if iPadOS does not deliver a large contact, the OS decides.
+- Added a pressure curve with `Start force`, `Max force`, `Curve`, and `Strength` sliders and a graph. Defaults are linear from 0 to 1, matching previous output. PC `--gamma` still applies.
+- Added the `Pressure test and auto-tune` screen. It records Apple Pencil force and can set the response range from observed minimum and maximum values. Auto-tuning requires at least 12 samples, an observed span of at least 8%, a low value of at most 70%, a high value of at least 10%, and a high value of at most 100%. The test is not sent to the PC.
+- Added Diagnostics. It checks finite in-range settings, the pressure low/high gap, pressure-curve monotonicity, display-transform coordinate round trips, and the two-finger gesture anchor, showing each result separately.
+- Settings are checked at launch and invalid values are repaired and saved. Repaired fields are shown on the settings sheet; there is also a manual re-check and repair action.
+- Strengthened reconnection self-repair. The iPad moves to the next listener port when a port fails.
+- Tests: 96. Added capture retry and output re-detection plus watcher session environment completion (including Xwayland socket exclusion). Built the IPA and AppImage and attached them to Release v0.9.0. Rotation, palm rejection, and pressure tests were not yet checked on iPad hardware.
+- Compatibility: the 0.9.0 iPad app connects to PC 0.8.0 or later. Two-/three-finger tap K lines were added in 0.8.0, so a PC at 0.7.1 or earlier disconnects. Updating only the PC to 0.9.0 still allows video from older iPad apps.
+- Wi-Fi remains unimplemented pending TLS, pairing, operation authentication, and hardware measurements.
 
 ## 0.8.0 — 2026-12-28
 
-**iPad をタッチ操作対応の液タブにし、Linux の X11 と主要ディストリビューションへ広げた。**
+**Made the iPad a touch-enabled display tablet and expanded Linux support to X11 and major distributions.**
 
-- iPad アプリ 0.8.0（build 14）: 画面下にドラッグできるフローティング設定ボタンを追加し、
-  タップで設定シートを開く。設定は AppStorage に保存する
-- ピンチズームと2本指パンを iPad 内の表示だけに適用する（1〜5倍）。PC の画面は変えず、
-  Apple Pencil の座標は表示の拡大・移動を打ち消して PC へ送る
-- 2本指タップで元に戻す（`K undo` → Ctrl+Z）、3本指タップでやり直す
-  （`K redo` → Ctrl+Shift+Z）。PC に仮想キーボードを追加し、Krita などのショートカットとして
-  入力する。タップは 0.7 秒未満・移動 8 ポイント以下・最大3本指。設定で無効にできる
-- 0.8.0 の iPad アプリだけを古い PC に接続した場合、画面転送は動くが、タップすると
-  古い PC が `K` 行をプロトコル違反として切断する。PC も 0.8.0 にするか、タップ操作をオフにする
-- PC 側の Linux 対応を拡張:
-  - Wayland は niri / Hyprland に加えて sway、X11 は maim で取得する。
-    取得できない Wayland セッション（GNOME / KDE Plasma）は理由を表示して停止する
-  - 出力検出は niri msg / hyprctl / swaymsg / xrandr。インストーラと GUI の診断を
-    ディストリビューションごとのパッケージ名に対応させる
-  - `foxpen_watch.py` は systemd の空環境から Wayland / X11 のセッション環境を拾う
-- `install-deps.sh`（apt / dnf / pacman / zypper）、`bootstrap.sh`（curl で取得して導入）、
-  AppImage インストーラ（`scripts/build-appimage.sh` と `packaging/appimage/`）を追加
-- GitHub Actions の macOS で IPA、Linux で AppImage をビルドし、同じ Release に添付した
-- テストは 88 件。X11 / sway の出力検出と取得コマンド、仮想キーボード、
-  curl / AppImage の補助スクリプトを含む
-- Wi-Fi は実装していない。現行プロトコルは認証・暗号化のない平文の TCP なので、
-  TLS・ペアリング・操作の認証と帯域/遅延の実測が揃うまで LAN に広げない
+- iPad app 0.8.0 (build 14): added a draggable floating settings button at the bottom of the screen; tapping opens the settings sheet. Settings are saved in AppStorage.
+- Two-finger pinch zoom and pan affect only the iPad display (1–5x). The PC screen is unchanged, and Apple Pencil coordinates are inverse-transformed before sending.
+- Two-finger tap sends undo (`K undo` → Ctrl+Z) and three-finger tap sends redo (`K redo` → Ctrl+Shift+Z). Added a virtual keyboard to the PC to deliver these shortcuts to Krita and other apps. At this point taps required less than 0.7 seconds, movement of at most 8 points, and at most three fingers. They can be disabled in settings.
+- Connecting only a 0.8.0 iPad app to an older PC still shows video, but tapping disconnects with a protocol error because the old PC cannot parse `K` lines. Update the PC to 0.8.0 or disable taps.
+- PC Linux support expanded:
+  - Wayland now supports sway in addition to niri and Hyprland; X11 uses maim. Unsupported Wayland sessions (GNOME / KDE Plasma) report a reason and stop.
+  - Output discovery uses niri msg, hyprctl, swaymsg, or xrandr. The installer and GUI diagnostics know distribution-specific package names.
+  - `foxpen_watch.py` collects Wayland/X11 session variables from the empty systemd environment.
+- Added `install-deps.sh` (apt, dnf, pacman, zypper), `bootstrap.sh` (fetch and install with curl), and the AppImage installer (`scripts/build-appimage.sh` and `packaging/appimage/`).
+- GitHub Actions builds the IPA on macOS and AppImage on Linux and attaches both to the same release.
+- Tests: 88. Covers X11/sway discovery and capture commands, virtual keyboard, and curl/AppImage helper scripts.
+- Wi-Fi remains unimplemented. The protocol is plaintext TCP without authentication or encryption; it will not be extended to LAN until TLS, pairing, operation authentication, and hardware measurements are in place.
 
 ## 0.7.1 — 2026-12-28
 
-**PC GUI の接続開始を手動にし、iPad アプリを 0.7.1（build 13）として再ビルドした。**
-
-- PC GUI は iPad の USB 接続で自動的に開くが、接続は自動で始めない。
-  GUI の「開始」を押すまで foxpen.py を起動せず、押したあとに iPad の
-  「接続」を1回タップする二段階にした。権限を準備しただけでも開始しない。
-  USB 検出時にバックエンドを自動開始しない回帰テストを追加した
-- テストは 68 件。タップ認証で見えている待受が選ばれること、新アプリは
-  6桁入力で通らないこと、旧アプリの6桁入力互換をテストする
-- iPad アプリの版を 0.7.1（build 13）に上げ、最新の内容から符号なし IPA を
-  再ビルドして Release に添付した。iPad アプリの機能は 0.7.0（build 12）と
-  同じで、今回の変更は主に PC GUI と版表示
+- The PC GUI still opens on USB connection but no longer starts the backend automatically. Press Start, then tap Connect on the iPad. Preparing permissions also does not start streaming.
+- iPad app version 0.7.1 (build 13); functionality unchanged from 0.7.0 (build 12). Rebuilt the unsigned IPA from current sources and attached it to the release.
+- Tests: 68. Added coverage that USB detection does not start the backend automatically.
 
 ## 0.7.0 — 2026-12-28
 
-**iPad の「接続」を1回タップして許可するシングルアクション認証にした。**
-
-- iPad アプリ 0.7.0（build 12）: PC から接続されると「PC から接続されました」と
-  「接続」ボタンを出す。1回タップすると `AUTH <番号>` を返す。App Preview は
-  画面が見えないので押されない
-- PC 0.7.0: 全待受から `FOX2` の番号を集め、`AUTH` を返した接続だけを選ぶ。
-  新アプリでは PC の6桁入力欄を出さない。旧 0.6.0 アプリは `FOX1` のまま
-  6桁入力で使える（互換）
-- iPad アプリは、前の PC 接続が残っていても新しい接続で置き換える。
-  PC を再起動したときに待受が塞がったままになるのを防ぐ
-- 6桁の番号は、接続ごとの識別子として使う。PC の画面には表示しない
-- 0.6 の USB ミラー専用、マウスカーソル込み、全待受の自動選択、切断後の
-  自動再接続、USB 接続での GUI 自動起動、`foxpen-watch.service` は維持
-- テストは 67 件。タップ認証で見えている待受が選ばれること、新アプリは
-  6桁入力で通らないこと、旧アプリの6桁入力互換をテストする
-- GitHub Actions の macOS ランナーで符号なし IPA をビルドし、Release へ
-  添付するようにした。`.github/workflows/ipa.yml`、`project.yml`、iPad 用の
-  アイコンを追加
-- タップ認証は iPad アプリの更新が必要。0.6.0 のままで6桁入力の互換は残す
-- build 11 は `authCode` に数値を代入してしまいコンパイルできなかったため、
-  String に変換して build 12 で差し替えた。Swift Playgrounds で
-  「Build failed」になる場合はこの版を入れ直す
+- Added single-action authentication: the full-screen iPad app shows a Connect button; only the tapped app returns `AUTH`, and the PC uses that connection.
+- The PIN entry field is no longer needed for the new app. The old 0.6.0 app still returns `FOX1` and uses the six-digit code entered on the PC.
+- The iPad app replaces a stale PC connection with the new one, so the listener does not remain occupied after a PC reboot.
+- PC 0.7.0 keeps USB mirroring, mouse cursor, multi-listener selection, automatic reconnect, and GUI launch on USB.
+- Fixed the type error in the authentication code in build 12; build 11 failed to compile and showed `Build failed` in Swift Playgrounds.
+- GitHub Actions builds the unsigned IPA on a macOS runner and attaches it to the GitHub Release. Added the XcodeGen definition and iPad icon.
+- Tests: 67. iPad app 0.7.0 (build 12).
 
 ## 0.6.0 — 2026-12-28
 
-**USB のミラー専用に戻した。** 黒画面と「繋がらない」の主因を切り分けて直した版。
+**Returned to USB mirroring only.** This release isolated and fixed the main causes of black screens and connection failures.
 
-- **Wi-Fi (LAN)、拡張（2 台目の出力）、回転を削除。** PC の GUI から「経路」
-  「画面」「回転」のカードを外し、`--transport` / `--host` / `--mode` /
-  `--rotation` も廃止した。待受ポートの自動探索（49321〜49330）は残す
-- **PC のマウスカーソルをミラー画像に含める**（`grim -c`）。iPad のミラー上でも
-  カーソルが見える。診断の grim 実測も同じ条件で行う
-- **iPadOS 27 の Swift Playgrounds では App Preview を使わない。**
-  App Preview は「Preview paused」や真っ黒のまま止まることがある
-  （Swift Playgrounds 側の不具合）。**▶ を押して全画面実行する**手順を
-  README・GUI・サイト・アプリ画面に明記した。全画面なら動く
-- **iPad の画面スリープ抑止を復活。** 0.2 にはあったが SwiftUI 化で抜けていた。
-  放置すると画面が消え、`scenePhase` が背面に移って待受も止まり、PC からは
-  `Connection refused` になっていた
-- iPad は画面表示後に待受を開始し、前面から外れたら待受と接続を片付ける。
-  再び前面に戻ったときは 49321〜49330 を張り直す
-- **PC は 49321〜49330 の全待受を調べ、iPad の画面に出ている 6 桁と一致する
-  待受にだけ送る。** App Preview と全画面の両方が待受を張っていても、
-  見えている方の番号で選べる。PC の画面には番号を表示しない。待っている間も
-  新しい待受を探し続ける。iPad アプリの再インストールは不要
-- **切断後は自動再接続。** 待受が無いときは待ち、リンクが切れたら探し直して
-  新しい 6 桁を求める。GUI は `--auto` で起動する
-- **iPad の USB 接続を検出すると GUI が自動で起動して前面に出て、番号入力を促す。**
-  GUI が閉じているときは `foxpen-watch.service` が起動する
-- 0.5.1 の UIKit 直置きは App Preview の `AppPreviewHost` アサーションで
-  落ちていたため、SwiftUI の App 構成を維持した
-- iPad は 0.6.0（build 10）、PC も 0.6.0。テストは 65 件
-- 0.5 の Wi-Fi・拡張・回転の履歴は下に残すが、0.6 では使えない
+- Removed Wi-Fi (LAN), extended display, and output rotation. Removed the network, display, and rotation cards from the PC GUI and dropped `--transport`, `--host`, `--mode`, and `--rotation`. Listener-port discovery (49321–49330) remains.
+- Included the PC mouse cursor in the mirrored image (`grim -c`). The grim diagnostic uses the same settings.
+- Stopped using Swift Playgrounds App Preview on iPadOS 27: full-screen ▶ execution is now documented in README, GUI, site, and app. Full screen works.
+- Restored iPad screen-sleep prevention. Without it the display turned off, `scenePhase` moved to background, the listener stopped, and the PC saw `Connection refused`.
+- The iPad starts listening after displaying its screen, releases its listener and connection when backgrounded, and rebinds 49321–49330 when foregrounded.
+- The PC checks all listeners on ports 49321–49330 and streams only to the listener matching the six-digit code shown on the iPad. If both App Preview and full screen listen, the visible code selects the right one. The PC window does not show the code and keeps discovering new listeners while waiting. No iPad app reinstall is needed.
+- Automatic reconnection after a link failure, including a new six-digit code. The GUI starts with `--auto`.
+- USB detection opens and raises the GUI with the code prompt. If the GUI is closed, `foxpen-watch.service` starts it.
+- Kept SwiftUI composition because direct UIKit hosting in 0.5.1 crashed with an App Preview `AppPreviewHost` assertion.
+- iPad app 0.6.0 (build 10), PC 0.6.0. Tests: 65.
+- The 0.5 Wi-Fi, extended-display, and rotation history remains below but is unavailable in 0.6 and later.
 
 ## 0.5.5 — 2026-12-22
 
-- 診断に **grim の実測**を追加（1 枚取れるか、何秒かかるか）。画面スリープや
-  screencopy の失敗をその場で見分けられる
-- GUI のログを `~/.local/state/foxpen/gui.log` に残す（ssh 越しに原因を見られる）
-- 送っている間だけ `systemd-inhibit` で画面のスリープを抑止（スリープ中は niri が描かず
-  grim が返らないため、これが「ペアリング後なにも流れない」の主因だった）
+- Added a real grim capture probe to diagnostics, reporting whether one frame can be captured and how long it takes.
+- GUI logs are stored at `~/.local/state/foxpen/gui.log` so they can be inspected over ssh.
+- `systemd-inhibit` keeps the screen awake only while streaming. Without this, niri stopped drawing while asleep and grim returned nothing, which was the main cause of "nothing streams after pairing."
 
 ## 0.5.4 — 2026-12-22
 
-- iPad: `49321 番が使用中` でも使えるように、**49321〜49330 を順に試す**。
-  画面に「○○ 番で待受中」と出るので、PC 側のポートを合わせれば繋がる
-- PC: 待受番号を自動で探す（指定の番号から 10 個）。塞がっていても隣で拾える
-- GUI: 設定に「待受ポート」を追加
+- iPad tries ports 49321–49330 when 49321 is in use and shows the active port on screen.
+- PC scans ten ports automatically; the GUI gained a listener-port setting.
 
 ## 0.5.3 — 2026-12-22
 
-- iPad: `49321 番が使用中（NWError 48 / EADDRINUSE）` で止まる問題に対処。
-  待受は 1 つだけ（共有インスタンス）、失敗したら 0.6 秒おきに最大 8 回張り直し、
-  それでも駄目なら「再試行」ボタンを出す
-- iPad: 前面から外れたら待受を手放し、戻ったら張り直す（Playgrounds の再実行で残りやすい）
-- PC: 開始の前に、前回の残り（同じ foxpen.py と inetcat）を止める。
-  GUI が異常終了して iPad の接続枠が塞がるのを防ぐ
+- Fixed `49321 in use (NWError 48 / EADDRINUSE)` on the iPad: one shared listener, retry every 0.6 seconds up to eight times, then show Retry.
+- iPad releases its listener when leaving the foreground and rebinds when returning.
+- PC stops leftovers of the same foxpen.py and inetcat before starting, to avoid blocking the iPad's single connection slot after a GUI crash.
 
 ## 0.5.2 — 2026-12-22
 
-- 画面の描画を SwiftUI に戻した（`Image` と `Text`）。ペン入力だけを透明な UIView で拾う。
-  0.5.1 の UIKit 直置きでも真っ黒だったため、描画そのものを最も単純な形にした
-- 映像は回転せず縦横比のまま（回転の再実装は次の版）。PC の `--rotation` は今は無視される
-- Wi-Fi の切り替えは右上のボタンに移動
-- 配布 zip を `no-store` にして、古い zip を開き直す事故を防ぐ
+- Returned screen rendering to SwiftUI (`Image` and `Text`); only pen input uses a transparent UIView. Direct UIKit hosting in 0.5.1 also showed a black screen.
+- Video is not rotated yet; PC `--rotation` is ignored.
+- Moved Wi-Fi switching to the top-right button.
+- Served the distribution ZIP with `no-store` to prevent stale-cache problems.
 
 ## 0.5.1 — 2026-12-22
 
-- iPad 側が真っ黒になる問題への対処。SwiftUI の WindowGroup をやめ、UIKit の
-  ウィンドウに Panel を直接置く（0 サイズで置かれる経路を無くす）
-- 映像はまず画面いっぱいに置いてから、90/270 度のときだけ回転して収める。
-  角度 0/180 は変換なし・180 度回転だけにして、寸法計算を単純にした
-- 起動時の表示に版（0.5.1）を出す。何も見えないときは描画自体が止まっていると分かる
+- Attempted to fix the black iPad screen by replacing SwiftUI WindowGroup with a UIKit window and direct panel.
+- Fit video to the screen and rotated only for 90°/270°; 0°/180° use no rotation or a 180° transform.
+- The app shows its version at startup, making a stalled renderer distinguishable from an empty connection.
 
 ## 0.5 — 2026-12-22
 
-- 画面モードの切り替え: ミラー（1 台を複製）と拡張（2 台目を iPad に送る）
-- 拡張では `niri msg --json outputs` の論理座標から、出力の矩形へペン座標を写す
-- 回転: 自動（iPad の傾き）と 0/90/180/270 の固定。固定値はフレーム先頭 8 ビットで渡す
-- iPad 側は映像を回して置き、タッチは映像の変換を打ち消して正規化する
-- GUI に「画面（ミラー／拡張）」と「回転」を追加
-- テストを 64 件に（layout、拡張の選択、座標の写像、向きのヘッダ）
+- Added mirror and extended modes; extended mapping uses `niri msg --json outputs`.
+- Added automatic rotation (iPad orientation) and fixed 0/90/180/270; fixed values are sent in a header.
+- Added GUI controls for display mode and rotation.
+- Tests: 64 (layout, extended-output selection, coordinate mapping, orientation header).
 
 ## 0.4 — 2026-12-22
 
-Wi-Fi (LAN) の経路を追加した。USB は従来どおり。
-
-- GUI の「経路」で USB / Wi-Fi (LAN) を切り替え、Wi-Fi では iPad のアドレスを入れる
-- `foxpen.py` に `--transport usb|wifi`、`--host`、`--port`。Wi-Fi は socket で直結し、FOX1 の手順は同じ
-- 宛先は LAN と Tailscale の中だけ許可（100.64/10、ULA、link-local、`.local`）
-- 停止時は shutdown で readline を起こしてから閉じる（読み取りスレッドのデッドロックを避ける）
-- `Package.swift` の `appIcon: .placeholder(icon: .swift)` を削除。Playgrounds の版によっては
-  `PlaceholderIcon` に `swift` が無く、マニフェストの評価に失敗する（既定のアイコンになる）
-- iPad の左上に Wi-Fi の切り替え。ON で LAN に待受を開き、アドレスを表示する。OFF は 127.0.0.1 だけで USB 専用
-- テストを 62 件に。TCP の擬似 iPad で Wi-Fi を一周させる結合テストを追加
+- Added a Wi-Fi (LAN) route alongside USB.
+- Added `--transport usb|wifi`, `--host`, and `--port` to `foxpen.py`. Wi-Fi connects directly with the same FOX1 procedure.
+- Destinations are restricted to LAN and Tailscale ranges (`100.64/10`, ULA, link-local, `.local`).
+- Stop shuts down the connection to wake `readline` before closing.
+- Removed `appIcon: .placeholder(icon: .swift)` from `Package.swift` because older Playgrounds versions lacked `PlaceholderIcon.swift` and failed manifest evaluation.
+- Added Wi-Fi switch and address display on the iPad; off opens a listener on 127.0.0.1 only.
+- Tests: 62, including a TCP mock iPad round-trip.
 
 ## 0.3 — 2026-12-22
 
-メニューから起動する GUI を追加した。通信仕様 FOX1 は 0.2 と同じ。
-
-### GUI（foxpen_gui.py / foxpen_ui.py / install.sh）
-- `install.sh` でユーザーのホーム以下に入り、メニュー（Super+Space）の「FoxPen USB」に出る。sudo は使わない
-- 窓から開始・停止、6 桁の入力、環境の診断、probe の切り替えができる
-- `--stats` の fps・取得・受信確認を窓に出す
-- `/dev/uinput` に書けないときは pkexec の認証で一時 ACL を用意できる
-- 仮想ペン用の python-evdev は `uv` で venv に入れる（system に既にあればそれを使う）
-
-### 使い方のページ（site/）
-- `https://foxpen.yomiplush.dev/` に手順・切り分け・ダウンロードをまとめた。Tailscale 内のみ、Authelia 2FA、Tailscale 外は 404
-- `Connection refused` のときは「49321 番で待ち受けていない」と具体的に案内する
-
-### PC（foxpen.py）
-- `FOXPEN_EVENTS=1` で番号・転送開始・停止理由を JSON 1 行で stderr へ出す。tty でないときはプロンプトを出さない
-- 単体テストを 53 件に増やし、GUI が使う Session で foxpen.py を一周させる結合テストを追加
-
-### iPad
-- 表示版を 0.3 に更新（中身は 0.2 と同じ）
+- Added the menu-launched GUI and installation into the user's home directory; no sudo.
+- GUI supports Start/Stop, six-digit entry, environment diagnostics, probe switch, fps/capture/ACK display, and temporary ACL setup with pkexec.
+- Added the Tailscale-only documentation site with Authelia 2FA.
+- `FOXPEN_EVENTS=1` emits one-line JSON events for code, streaming, and stop reasons.
+- Tests: 53 including Session integration.
 
 ## 0.2 — 2026-12-22
 
-停止処理と診断を追加した。通信仕様 FOX1 は 0.1 と同じで、iPad 側の更新は任意（同時に更新するのが望ましい）。
-
-### PC（foxpen.py / run.sh）
-- niri に対応した（対象機の Omarchy 標準）。出力は `niri msg --json outputs` から取り、回転は logical と現在のモードの縦横で判定する。Hyprland も従来どおり動く
-- `--output`（出力の明示）と `--scale`（取得時の縮小）を追加
-- 1 枚の書き込みに期限（既定 2 秒）を付け、詰まったら `write` として止まる。0.1 は期限がなく、iPad が読み取らないと固まった
-- 受信確認と画面取得の期限をオプション化（`--ack-timeout` / `--capture-timeout`）
-- 停止理由を 1 行で表示し、終了コード 0（正常）/ 1（環境）/ 2（通信）で区別する
-- SIGTERM を含む全経路で、最後の座標でペンを離してから仮想デバイスを閉じる
-- `--check`（環境検査）、`--stats`（fps と取得・受信確認の所要時間）、`--quality` を追加
-- run.sh は `--probe` と `--check` で権限を触らず、自分が足した ACL だけを消す
-- 単体テストを 4 件から 36 件へ。停止系の回帰テストと、疑似コマンドで一周させる結合テストを追加
-
-### iPad（FoxPen.swift）
-- 前面から外れた時点でペンを離す。押下が残って線が引きっぱなしになるのを防ぐ
-- 画面に出ている間はスリープしない
-- 表示版を 0.2 に更新
-
-### 未確認
-- Swift のビルド、USB の疎通、筆圧、遅延は実機で未確認（設計書 6 の D1〜D6）
+- Added niri support, `--output`, `--scale`, write deadlines, configurable ACK and capture timeouts, stop reasons, and exit codes 0/1/2.
+- Ensures the pen is lifted on all exit paths including SIGTERM.
+- Added `--check`, `--stats`, and `--quality`.
+- `run.sh` does not touch permissions for `--probe` and `--check`, and removes only the ACL it added.
+- Tests: 36.
 
 ## 0.1 — 2026-12-22
-- 初版。ミラー表示、6 桁コード、JPEG 転送、仮想ペン、probe、単体テスト 4 件
+
+- Initial release: mirror display, six-digit code, JPEG transfer, virtual pen, probe, and four unit tests.

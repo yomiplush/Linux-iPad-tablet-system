@@ -5,20 +5,19 @@ import Darwin
 import Foundation
 import QuartzCore
 
-let foxPenVersion = "0.11.4"
+let foxPenVersion = "0.12.0"
 
-// FoxPen 0.11.4 — USB ミラー専用。
-// iPadOS 16 以降の iPad 全機種を対象にする。
-// Wi-Fi と拡張（2 台目の出力）は 0.5 で試作し、0.6 で削除した。
-// 画面は SwiftUI で描き、ペン入力だけを透明な UIView で拾う。
-// 0.5.1 の UIKit 直置きは Swift Playgrounds の App Preview で
-// AppPreviewHost のアサーションに当たって落ちたため使わない。
+// FoxPen 0.12.0 — USB mirror only.
+// Supports every iPad with iPadOS 16 or later.
+// Wi-Fi and extended display (a second output) were prototyped in 0.5 and removed in 0.6.
+// The screen is rendered in SwiftUI; only pen input is captured by a transparent UIView.
+// The direct UIKit hosting used in 0.5.1 hit an AppPreviewHost assertion and crashed
+// in Swift Playgrounds' App Preview, so it is not used.
 //
-// iPadOS 27 の Swift Playgrounds は右側の App Preview が黒いまま
-// 止まることがある（"Preview paused"）。このアプリは App Preview ではなく、
-// 再生ボタン（▶）を押した全画面実行で使う。
+// On iPadOS 27, Swift Playgrounds can leave the App Preview on the right black
+// ("Preview paused"). Run this app full screen with the Play button (▶), not in App Preview.
 
-// MARK: - 筆圧カーブ
+// MARK: - Pressure curve
 
 struct PressureCurve: Equatable {
     let low: Double
@@ -44,7 +43,7 @@ struct PressureCurve: Equatable {
         return value.isFinite ? min(max(value, 0), 1) : 0
     }
 
-    /// 0〜1 の入力で有限・単調・範囲内であることを確認する。
+    /// Checks that inputs from 0 to 1 produce finite, monotonic, in-range values.
     func selfCheck() -> Bool {
         guard low.isFinite, high.isFinite, gamma.isFinite, strength.isFinite,
               high > low, gamma > 0, strength > 0 else { return false }
@@ -59,7 +58,7 @@ struct PressureCurve: Equatable {
     }
 }
 
-// MARK: - 設定
+// MARK: - Settings
 
 struct FoxPenConfig: Equatable {
     var buttonX: Double = 0.085
@@ -72,15 +71,15 @@ struct FoxPenConfig: Equatable {
     var threeFingerRedo: Bool = true
     var palmRejection: Bool = true
     var palmRadius: Double = 30.0
-    /// 汎用スタイラスや指を1本でも描画に使う。Apple Pencil は常に即時描画。
+    /// Use a generic stylus or a single finger for drawing. Apple Pencil always draws immediately.
     var genericStylus: Bool = false
     var pressureLow: Double = 0.0
     var pressureHigh: Double = 1.0
     var pressureGamma: Double = 1.0
     var pressureStrength: Double = 1.0
-    /// 筆圧を取得できないペンに送る固定の筆圧。
+    /// Fixed pressure sent for pens that do not report force.
     var pressureFallback: Double = 0.5
-    /// MaxForce > 0 でも筆圧を無視する（筆圧非対応・不安定なペン向け）。
+    /// Ignore pressure even when maximumPossibleForce > 0 (for pens without pressure or unstable force).
     var fixedPressureOnly: Bool = false
 
     var pressureCurve: PressureCurve {
@@ -88,7 +87,7 @@ struct FoxPenConfig: Equatable {
                       gamma: pressureGamma, strength: pressureStrength)
     }
 
-    /// 保存値の範囲と有限性を検査する。直した項目名を返す。
+    /// Validates saved values for range and finiteness. Returns the names of repaired fields.
     func sanitized() -> (config: FoxPenConfig, repairs: [String]) {
         var next = self
         var repairs: [String] = []
@@ -107,19 +106,19 @@ struct FoxPenConfig: Equatable {
             }
         }
 
-        fix(&next.buttonX, 0.07...0.93, fallback: 0.085, label: "ボタン位置")
-        fix(&next.buttonY, 0.07...0.93, fallback: 0.86, label: "ボタン位置")
-        fix(&next.buttonOpacity, 0.25...1.0, fallback: 0.85, label: "ボタンの不透明度")
-        fix(&next.palmRadius, 18...60, fallback: 30, label: "手のひら判定サイズ")
-        fix(&next.pressureLow, 0...0.7, fallback: 0, label: "筆圧の最小")
-        fix(&next.pressureHigh, 0.1...1.0, fallback: 1, label: "筆圧の最大")
-        fix(&next.pressureGamma, 0.3...3.0, fallback: 1, label: "筆圧カーブ")
-        fix(&next.pressureStrength, 0.25...1.0, fallback: 1, label: "筆圧の強さ")
+        fix(&next.buttonX, 0.07...0.93, fallback: 0.085, label: "Button position")
+        fix(&next.buttonY, 0.07...0.93, fallback: 0.86, label: "Button position")
+        fix(&next.buttonOpacity, 0.25...1.0, fallback: 0.85, label: "Button opacity")
+        fix(&next.palmRadius, 18...60, fallback: 30, label: "Palm detection size")
+        fix(&next.pressureLow, 0...0.7, fallback: 0, label: "Minimum pressure")
+        fix(&next.pressureHigh, 0.1...1.0, fallback: 1, label: "Maximum pressure")
+        fix(&next.pressureGamma, 0.3...3.0, fallback: 1, label: "Pressure curve")
+        fix(&next.pressureStrength, 0.25...1.0, fallback: 1, label: "Pressure strength")
         fix(&next.pressureFallback, 0.05...1.0, fallback: 0.5,
-            label: "筆圧が取れないペンの強さ")
+            label: "Pressure for pens without force")
         if next.pressureHigh < next.pressureLow + 0.08 {
             next.pressureHigh = min(1, next.pressureLow + 0.08)
-            if !repairs.contains("筆圧の範囲") { repairs.append("筆圧の範囲") }
+            if !repairs.contains("Pressure range") { repairs.append("Pressure range") }
         }
         return (next, repairs)
     }
@@ -191,8 +190,8 @@ final class FoxPenSettings: ObservableObject {
         if checked.repairs.isEmpty {
             self.repairMessage = nil
         } else {
-            self.repairMessage = "設定の不正値を自動修復しました: "
-                + checked.repairs.joined(separator: "、")
+            self.repairMessage = "Invalid settings were repaired automatically: "
+                + checked.repairs.joined(separator: ", ")
             Self.save(checked.config, to: defaults)
         }
     }
@@ -242,8 +241,8 @@ final class FoxPenSettings: ObservableObject {
             return
         }
         config = checked.config
-        repairMessage = "設定の不正値を自動修復しました: "
-            + checked.repairs.joined(separator: "、")
+        repairMessage = "Invalid settings were repaired automatically: "
+            + checked.repairs.joined(separator: ", ")
     }
 
     func setPressureLow(_ value: Double) {
@@ -295,7 +294,7 @@ final class FoxPenSettings: ObservableObject {
     }
 }
 
-// MARK: - 筆圧テスト
+// MARK: - Pressure test
 
 struct PressureSnapshot: Equatable {
     var current: Double = 0
@@ -355,7 +354,7 @@ final class PressureCalibration: ObservableObject {
     }
 }
 
-// MARK: - 表示変換と自己検証
+// MARK: - Display transform and self-check
 
 struct DisplayTransform: Equatable {
     static let minScale: CGFloat = 1
@@ -441,7 +440,7 @@ struct DisplayTransform: Equatable {
         return value
     }
 
-    /// 2本指の移動から新しい表示変換を求める。
+    /// Computes a new display transform from two-finger movement.
     static func twoFingerGesture(start: DisplayTransform,
                                  startMidpoint: CGPoint, currentMidpoint: CGPoint,
                                  startDistance: CGFloat, currentDistance: CGFloat,
@@ -473,7 +472,7 @@ struct DisplayTransform: Equatable {
         return DisplayTransform(scale: scale, rotation: rotation, pan: pan).sanitized
     }
 
-    /// 座標の往復変換と、2本指ジェスチャーのアンカーを検証する。
+    /// Validates coordinate round trips and the two-finger gesture anchor.
     func selfCheck(viewport: CGSize, imageSize: CGSize) -> Bool {
         guard Self.fittedSize(viewport: viewport, imageSize: imageSize) != nil else {
             return false
@@ -593,7 +592,7 @@ struct ContentView: View {
                             .foregroundColor(.white)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 24)
-                        Text("USB-C で PC と接続")
+                        Text("Connect to the PC over USB-C")
                             .font(.system(size: 13))
                             .foregroundColor(.white.opacity(0.4))
                     }
@@ -606,13 +605,13 @@ struct ContentView: View {
                 if link.awaitingAuth {
                     VStack(spacing: 18) {
                         Spacer()
-                        Text("PC から接続されました")
+                        Text("Connected from the PC")
                             .font(.system(size: 22, weight: .medium))
                             .foregroundColor(.white.opacity(0.75))
                         Button {
                             link.confirmAuth()
                         } label: {
-                            Text("接続")
+                            Text("Connect")
                                 .font(.system(size: 34, weight: .bold))
                                 .foregroundColor(.white)
                                 .frame(width: 240, height: 88)
@@ -620,7 +619,7 @@ struct ContentView: View {
                                 .cornerRadius(22)
                         }
                         .buttonStyle(.plain)
-                        Text("1回タップで許可")
+                        Text("Tap once to allow")
                             .font(.system(size: 15))
                             .foregroundColor(.white.opacity(0.55))
                         Spacer()
@@ -631,7 +630,7 @@ struct ContentView: View {
                     VStack {
                         HStack {
                             Spacer()
-                            Button("再試行") { link.retryBind() }
+                            Button("Retry") { link.retryBind() }
                                 .font(.system(size: 12, weight: .semibold))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
@@ -655,7 +654,7 @@ struct ContentView: View {
                 .presentationDragIndicator(.visible)
         }
         .onAppear {
-            // 送っている間は画面を暗くしない（0.2 の挙動を SwiftUI 版でも戻す）。
+            // Keep the screen awake while streaming (restore the 0.2 behavior in the SwiftUI version).
             UIApplication.shared.isIdleTimerDisabled = true
             link.resume()
         }
@@ -785,19 +784,19 @@ struct PressureTestView: View {
     }
 
     private var rangeText: String {
-        guard snapshot.sampleCount > 0 else { return "まだありません" }
-        return "\(percent(snapshot.minimum))%〜\(percent(snapshot.maximum))%"
+        guard snapshot.sampleCount > 0 else { return "No samples yet" }
+        return "\(percent(snapshot.minimum))%-\(percent(snapshot.maximum))%"
     }
 
     var body: some View {
         NavigationStack {
             GeometryReader { geo in
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("下の枠の中で Apple Pencil を軽く→強く動かします。観測した最小・最大から反応範囲を自動設定できます。このテストは PC に送られません。USB-C の Apple Pencil など筆圧非対応のペンは、このテストでは値が取れず、描画には設定の固定筆圧を使います。")
+                    Text("Inside the box below, move Apple Pencil from light to firm pressure. The observed minimum and maximum can set the response range automatically. This test is not sent to the PC. Pens that do not report force, such as Apple Pencil (USB-C), produce no values here; drawing uses the configured fixed pressure.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     if settings.config.fixedPressureOnly {
-                        Label("「常に固定筆圧で描く」がオンです。このテストの値はカーブの確認用で、実際の描画には固定筆圧が使われます。", systemImage: "info.circle")
+                        Label("\"Always use fixed pressure\" is on. These test values only check the curve; actual drawing uses the fixed pressure.", systemImage: "info.circle")
                             .font(.footnote)
                             .foregroundStyle(.orange)
                     }
@@ -811,36 +810,36 @@ struct PressureTestView: View {
                             .allowsHitTesting(false))
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                     HStack {
-                        Text("観測範囲")
+                        Text("Observed range")
                         Spacer()
                         Text(rangeText)
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
                     HStack {
-                        Text("現在")
+                        Text("Current")
                         Spacer()
-                        Text("力 \(percent(snapshot.current))% → 送る筆圧 \(percent(curve.map(snapshot.current)))%")
+                        Text("Force \(percent(snapshot.current))% → output pressure \(percent(curve.map(snapshot.current)))%")
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
                     ProgressView(value: curve.map(snapshot.current))
                     HStack {
-                        Button("この範囲で自動調整") {
+                        Button("Auto-tune to this range") {
                             guard let range = calibration.autoRange else {
-                                message = "軽い力から強い力まで、差を 8% 以上つけて試してください。"
+                                message = "Try from light to firm force with at least an 8% difference."
                                 return
                             }
                             if settings.applyPressureRange(low: range.low, high: range.high) {
-                                message = "反応開始 \(percent(range.low))%、最大 \(percent(range.high))% に設定しました。"
+                                message = "Set the start to \(percent(range.low))% and the maximum to \(percent(range.high))%."
                             } else {
-                                message = "範囲が不正なため設定できませんでした。"
+                                message = "The range was invalid, so it could not be set."
                             }
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(snapshot.sampleCount == 0)
                         Spacer()
-                        Button("クリア") {
+                        Button("Clear") {
                             calibration.clear()
                             message = nil
                         }
@@ -858,11 +857,11 @@ struct PressureTestView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity,
                        alignment: .topLeading)
             }
-            .navigationTitle("筆圧テスト・自動調整")
+            .navigationTitle("Pressure test and auto-tune")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("閉じる") { dismiss() }
+                    Button("Close") { dismiss() }
                 }
             }
         }
@@ -905,8 +904,8 @@ struct FoxPenSettingsView: View {
     }
 
     private var connectionText: String {
-        if link.image != nil { return "接続中" }
-        return link.status.isEmpty ? "待機中" : link.status
+        if link.image != nil { return "Connected" }
+        return link.status.isEmpty ? "Waiting" : link.status
     }
 
     private var resolutionText: String {
@@ -921,10 +920,10 @@ struct FoxPenSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("表示") {
+                Section("Display") {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text("拡大率")
+                            Text("Zoom")
                             Spacer()
                             Text("\(Int((link.display.scale * 100).rounded()))%")
                                 .monospacedDigit()
@@ -935,7 +934,7 @@ struct FoxPenSettingsView: View {
                     .disabled(link.image == nil)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text("回転")
+                            Text("Rotation")
                             Spacer()
                             Text("\(Int(link.display.rotationDegrees.rounded()))°")
                                 .monospacedDigit()
@@ -944,37 +943,39 @@ struct FoxPenSettingsView: View {
                         Slider(value: rotationBinding, in: -180...180, step: 1)
                     }
                     .disabled(link.image == nil)
-                    Toggle("2本指で拡大・回転・移動", isOn: $settings.config.twoFingerTransform)
-                    Toggle("3本指で移動（パン）", isOn: $settings.config.threeFingerPan)
-                    Toggle("画像を滑らかに補間", isOn: $settings.config.imageSmoothing)
-                    Button("表示をリセット") {
+                    Toggle("Two-finger zoom, rotation, and pan",
+                           isOn: $settings.config.twoFingerTransform)
+                    Toggle("Three-finger pan", isOn: $settings.config.threeFingerPan)
+                    Toggle("Smooth image interpolation",
+                           isOn: $settings.config.imageSmoothing)
+                    Button("Reset view") {
                         link.resetView()
                     }
                     .disabled(link.display.isIdentity)
-                    Text("回転・拡大・移動は iPad の表示だけに反映され、PC の画面は変わりません。回転中もペンの座標は PC 側で同じ位置に戻して送ります。")
+                    Text("Rotation, zoom, and pan affect only the iPad display; the PC screen is unchanged. Pen coordinates are mapped back to the same location on the PC during rotation.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Text("3本指を動かすと表示を移動します。動かさずに離すと、従来どおり3本指タップ（やり直し）になります。")
+                    Text("Move three fingers to pan the display. Lift them without moving to use the three-finger tap (redo).")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
 
-                Section("筆圧調整") {
+                Section("Pressure") {
                     Button {
                         showPressureTest = true
                     } label: {
-                        Label("筆圧テスト・自動調整", systemImage: "pencil")
+                        Label("Pressure test and auto-tune", systemImage: "pencil")
                     }
-                    Text("テストの観測範囲から自動で反応範囲を設定できます。下のスライダーとカーブで手動調整もできます。")
+                    Text("The observed test range can set the response range automatically. You can also adjust it manually with the sliders and curve below.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     PressureCurveGraph(curve: curve)
-                    Text("横軸: 押す力 / 縦軸: PC に送る筆圧")
+                    Text("Horizontal axis: applied force / Vertical axis: pressure sent to the PC")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text("カーブ（小さいほど軽い力で太くなる）")
+                            Text("Curve (lower values thicken the stroke with less force)")
                             Spacer()
                             Text(String(format: "%.2f", settings.config.pressureGamma))
                                 .monospacedDigit()
@@ -984,7 +985,7 @@ struct FoxPenSettingsView: View {
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text("強さ")
+                            Text("Strength")
                             Spacer()
                             Text("\(percent(settings.config.pressureStrength))%")
                                 .monospacedDigit()
@@ -994,7 +995,7 @@ struct FoxPenSettingsView: View {
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text("反応し始める力")
+                            Text("Start force")
                             Spacer()
                             Text("\(percent(settings.config.pressureLow))%")
                                 .monospacedDigit()
@@ -1004,7 +1005,7 @@ struct FoxPenSettingsView: View {
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text("最大になる力")
+                            Text("Max force")
                             Spacer()
                             Text("\(percent(settings.config.pressureHigh))%")
                                 .monospacedDigit()
@@ -1014,7 +1015,7 @@ struct FoxPenSettingsView: View {
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text("筆圧が取れないペンの強さ")
+                            Text("Pressure for pens without force")
                             Spacer()
                             Text("\(percent(settings.config.pressureFallback))%")
                                 .monospacedDigit()
@@ -1022,42 +1023,44 @@ struct FoxPenSettingsView: View {
                         }
                         Slider(value: $settings.config.pressureFallback, in: 0.05...1.0)
                     }
-                    Toggle("常に固定筆圧で描く（筆圧を使わない）",
+                    Toggle("Always use fixed pressure (ignore force)",
                            isOn: $settings.config.fixedPressureOnly)
-                    Text("USB-C の Apple Pencil や筆圧を送らない汎用スタイラスでは、筆圧カーブを通さずこの固定値を使います。筆圧の判定が不安定なときは「常に固定筆圧で描く」をオンにします。")
+                    Text("For Apple Pencil (USB-C) and generic styluses that do not report force, this fixed value bypasses the pressure curve. Turn on \"Always use fixed pressure\" when pressure detection is unstable.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Button("筆圧をリセット") {
+                    Button("Reset pressure") {
                         settings.resetPressure()
                     }
-                    Text("自動調整のあと、カーブと強さで好みに合わせられます。PC 側の --gamma も同時に掛かるので、通常は PC 側を 1.0 のままにします。固定筆圧にも PC 側の --gamma が掛かります。")
+                    Text("After auto-tuning, adjust the curve and strength to your preference. The PC side also applies --gamma, so normally leave it at 1.0. The PC-side --gamma also applies to fixed pressure.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
 
-                Section("タップ操作") {
-                    Toggle("2本指タップで元に戻す（Ctrl+Z）", isOn: $settings.config.twoFingerUndo)
-                    Toggle("3本指タップでやり直す（Ctrl+Shift+Z）", isOn: $settings.config.threeFingerRedo)
-                    Text("タップは PC の仮想キーボードでショートカットを送ります。PC 側も FoxPen 0.8.0 以降にし、Krita など入力先のウィンドウを前面にしてください。古い PC のままならタップ操作をオフにします。")
+                Section("Tap gestures") {
+                    Toggle("Two-finger tap to undo (Ctrl+Z)",
+                           isOn: $settings.config.twoFingerUndo)
+                    Toggle("Three-finger tap to redo (Ctrl+Shift+Z)",
+                           isOn: $settings.config.threeFingerRedo)
+                    Text("Taps send shortcuts through the PC's virtual keyboard. Use FoxPen 0.8.0 or later on the PC and keep the target window, such as Krita, in front. If the PC is older, turn tap gestures off.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Text("二本指・三本指のタップ中は表示を動かしません。指を動かしてピンチ・回転・二本指スワイプ（三本指はパン）を始めた場合だけ、拡大・回転・移動を実行します。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-
-                Section("汎用スタイラス") {
-                    Toggle("1本指でも描く", isOn: $settings.config.genericStylus)
-                    Text("Apple Pencil はこの設定に関係なく即時に描けます。汎用スタイラスや、iPadOS が指として届けるペンで描くときはオンにします。オフのときは指を表示操作だけに使います。オンでも2本指の拡大・回転・タップは使えます。描き始めは2本指操作と区別するため少し遅れ、2本目の指を遅れて置くと短い線が残ることがあります。手のひらを置く場合は、下のパームリジェクションをオンにしてください。")
+                    Text("Two- and three-finger taps do not move the display. Zoom, rotation, and pan are performed only when you move your fingers to pinch, rotate, or swipe with two fingers (or pan with three fingers).")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
 
-                Section("パームリジェクション") {
-                    Toggle("手のひらを無視する", isOn: $settings.config.palmRejection)
+                Section("Generic stylus") {
+                    Toggle("Draw with one finger", isOn: $settings.config.genericStylus)
+                    Text("Apple Pencil draws immediately regardless of this setting. Turn this on to draw with a generic stylus or with a pen that iPadOS reports as a finger. When off, fingers are used only for display gestures. Even when on, two-finger zoom, rotation, and tap gestures remain available. Drawing starts with a short delay to distinguish it from two-finger gestures; if you place the second finger late, a short line can remain. If you rest your palm, turn on palm rejection below.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("Palm rejection") {
+                    Toggle("Ignore palms", isOn: $settings.config.palmRejection)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text("手のひら判定サイズ")
+                            Text("Palm detection size")
                             Spacer()
                             Text("\(Int(settings.config.palmRadius.rounded())) pt")
                                 .monospacedDigit()
@@ -1066,29 +1069,29 @@ struct FoxPenSettingsView: View {
                         Slider(value: $settings.config.palmRadius, in: 18...60, step: 1)
                             .disabled(!settings.config.palmRejection)
                     }
-                    Text("Apple Pencil が触れている間は指の操作を止め、ペンの描画だけを受け付けます。Apple Pencil が離れていれば、大きな接触は手のひらとして無視し、手のひらを画面に置いたままでも2本指の拡大・回転・移動と2本/3本指タップを使えます。汎用スタイラスの1本指描画でも、オンのときは手のひら判定の接触を無視し、描画を続けます。判定サイズを大きくすると手のひらと判定されにくくなります。")
+                    Text("While Apple Pencil is touching the screen, finger input is stopped and only pen drawing is accepted. When Apple Pencil is away, large contacts are ignored as palms, so you can still use two-finger zoom, rotation, and pan and two-/three-finger taps while resting your palm. In one-finger generic stylus drawing, palm-classified contacts are also ignored while this is on and drawing continues. A larger detection size makes it less likely that a contact is classified as a palm.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
 
-                Section("フローティングボタン") {
+                Section("Floating button") {
                     HStack {
-                        Text("不透明度")
+                        Text("Opacity")
                         Spacer()
                         Text("\(Int((settings.config.buttonOpacity * 100).rounded()))%")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
                     Slider(value: $settings.config.buttonOpacity, in: 0.25...1.0)
-                    Button("位置を左下に戻す") {
+                    Button("Reset position to lower left") {
                         settings.resetButtonPosition()
                     }
-                    Text("ボタンは指でドラッグして自由に動かせます。")
+                    Text("You can drag the button freely with your finger.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
 
-                Section("自己診断") {
+                Section("Diagnostics") {
                     if let message = settings.repairMessage {
                         Label(message, systemImage: "wrench.and.screwdriver")
                             .font(.footnote)
@@ -1100,28 +1103,28 @@ struct FoxPenSettingsView: View {
                                                    : "exclamationmark.triangle.fill")
                             .foregroundStyle(item.ok ? Color.green : Color.orange)
                     }
-                    Button("自己診断を再実行") {
+                    Button("Run diagnostics again") {
                         runSelfCheck()
                     }
-                    Button("設定を検証して修復") {
+                    Button("Check and repair settings") {
                         settings.repairNow()
                         runSelfCheck()
                     }
-                    Text("設定値は起動時に検査し、不正値は自動修復します。表示変換と筆圧カーブは有限性・範囲・往復変換を確認します。")
+                    Text("Settings are checked at launch and invalid values are repaired automatically. The display transform and pressure curve are checked for finiteness, range, and round-trip conversion.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
 
-                Section("接続") {
-                    LabeledContent("状態") { Text(connectionText) }
-                    LabeledContent("解像度") { Text(resolutionText) }
-                    LabeledContent("バージョン") { Text("FoxPen \(foxPenVersion)") }
+                Section("Connection") {
+                    LabeledContent("Status") { Text(connectionText) }
+                    LabeledContent("Resolution") { Text(resolutionText) }
+                    LabeledContent("Version") { Text("FoxPen \(foxPenVersion)") }
                 }
             }
-            .navigationTitle("FoxPen 設定")
+            .navigationTitle("FoxPen Settings")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完了") { dismiss() }
+                    Button("Done") { dismiss() }
                 }
             }
             .onAppear {
@@ -1137,11 +1140,11 @@ struct FoxPenSettingsView: View {
     private func runSelfCheck() {
         diagnostics = [
             FoxPenDiagnostic(ok: settings.config.sanitized().repairs.isEmpty,
-                             label: "設定値"),
+                             label: "Settings"),
             FoxPenDiagnostic(ok: settings.config.pressureCurve.selfCheck(),
-                             label: "筆圧カーブ"),
+                             label: "Pressure curve"),
             FoxPenDiagnostic(ok: link.displaySelfCheck(),
-                             label: "表示変換（回転・拡大・座標）")
+                             label: "Display transform (rotation, zoom, coordinates)")
         ]
     }
 
@@ -1150,7 +1153,7 @@ struct FoxPenSettingsView: View {
     }
 }
 
-/// ペンは描画用に、指はピンチ・回転・パン・タップに使う透明な層。
+/// Transparent layer for pen drawing and finger pinch, rotation, pan, and taps.
 struct PenLayer: UIViewRepresentable {
     let link: FoxPenLink
     let settings: FoxPenSettings
@@ -1181,8 +1184,8 @@ struct PenLayer: UIViewRepresentable {
     }
 }
 
-/// 設定ボタン。SwiftUI のジェスチャーで指のタッチを奪わないよう、
-/// 入力ビューの子として UIKit 側に置く。
+/// Settings button. It lives on the UIKit side as a child of the input view
+/// so SwiftUI gestures cannot steal finger touches.
 final class SettingsGearButton: UIView {
     var onTap: (() -> Void)?
     var onDrop: ((CGPoint) -> Void)?
@@ -1215,8 +1218,8 @@ final class SettingsGearButton: UIView {
         addSubview(gear)
         isAccessibilityElement = true
         accessibilityTraits = .button
-        accessibilityLabel = "FoxPen 設定"
-        accessibilityHint = "タップで設定を開く。ドラッグで移動"
+        accessibilityLabel = "FoxPen Settings"
+        accessibilityHint = "Tap to open settings. Drag to move."
     }
 
     required init?(coder: NSCoder) {
@@ -1334,10 +1337,10 @@ final class PenView: UIView {
     private var transformCanRotate = false
     private var transformFingerCount = 0
 
-    /// 1本指描画を始めるまでの待ち時間。2本指操作との誤判定を減らす。
+    /// Delay before one-finger drawing starts. It reduces confusion with two-finger gestures.
     private static let genericStartDelay = DispatchTimeInterval.milliseconds(80)
-    /// 指がこの距離以上動いたら、タップではなく表示操作として扱う（pt）。
-    /// 回転は DisplayTransform.rotationDeadzone と同じ角度を境界にする。
+    /// Once fingers move this many points, the sequence is treated as a display gesture, not a tap.
+    /// Rotation uses DisplayTransform.rotationDeadzone as the matching angle boundary.
     private static let gestureDistanceSlop: CGFloat = 8
 
     private var config: FoxPenConfig {
@@ -1355,7 +1358,7 @@ final class PenView: UIView {
         positionSettingsButton()
     }
 
-    /// 設定が変わったとき。1本指描画を切ったら進行中の指入力を終える。
+    /// Called when settings change. Turning off one-finger drawing ends any active finger drawing.
     func settingsDidChange() {
         positionSettingsButton()
         guard !config.genericStylus else { return }
@@ -1439,7 +1442,7 @@ final class PenView: UIView {
         fingerCancelled(touches)
     }
 
-    /// 接続が切れたりアプリが背面に回ったときに、古いタッチを残さない。
+    /// Do not leave stale touches behind when the connection drops or the app goes to the background.
     func resetInteractionState() {
         pen = nil
         palmTouches.removeAll()
@@ -1448,7 +1451,7 @@ final class PenView: UIView {
         resetFingerTracking()
     }
 
-    /// Pencil の終了イベントを取りこぼしても、次の指入力で古い状態を残さない。
+    /// Even if a Pencil end event is missed, do not leave stale state for the next finger input.
     private func clearInactivePenIfNeeded() {
         guard let current = pen else { return }
         if current.phase == .ended || current.phase == .cancelled
@@ -1458,7 +1461,7 @@ final class PenView: UIView {
         }
     }
 
-    // MARK: 指とパーム
+    // MARK: Fingers and palms
 
     private func fingerBegan(_ touches: Set<UITouch>) {
         let direct = touches.filter { $0.type == .direct }
@@ -1477,8 +1480,8 @@ final class PenView: UIView {
             for touch in newPalms {
                 palmTouches.insert(touch)
             }
-            // すでに指として扱っている接触は、ジェスチャーの途中で
-            // 手のひらへ変わらない。最初の指が判定で残った場合だけ救済する。
+            // A contact already treated as a finger never becomes a palm mid-gesture.
+            // Rescue the first finger only when classification left it behind.
             if fingers.isEmpty {
                 rescued = palmTouches.filter { touch in
                     isActiveDirect(touch)
@@ -1716,9 +1719,9 @@ final class PenView: UIView {
         }
     }
 
-    /// 指と手のひらを、接触半径の絶対値と相対値で分類する。
-    /// 指の接触半径が設定値を超えていても、同じくらいの大きさの接触が
-    /// 複数あれば指として扱い、二本指・三本指の操作を止めない。
+    /// Classifies fingers and palms by absolute and relative contact radius.
+    /// Even when finger radii exceed the configured size, similarly sized contacts
+    /// are treated as fingers, so two- and three-finger gestures are not blocked.
     private func palmCandidates(for touches: [UITouch]) -> Set<UITouch> {
         guard config.palmRejection else { return [] }
         let active = uniqueTouches(touches).filter { isActiveDirect($0) }
@@ -1810,9 +1813,9 @@ final class PenView: UIView {
         invalidateTransformBasis()
     }
 
-    // MARK: 汎用スタイラス（1本指描画）
+    // MARK: Generic stylus (one-finger drawing)
 
-    /// 1本指の接触をいったん保留し、2本目の指が来なければ描き始める。
+    /// Hold one-finger contact briefly and start drawing only if no second finger arrives.
     private func scheduleGenericStart(for touch: UITouch) {
         guard genericTouch == nil, genericCandidate == nil,
               config.genericStylus, pen == nil,
@@ -1876,7 +1879,7 @@ final class PenView: UIView {
         if sendLift { link?.sendLift(genericLast) }
     }
 
-    /// 筆圧が取れないペンは固定値。固定筆圧モードでは常に固定値を使う。
+    /// Pens that do not report force use a fixed value. Fixed-pressure mode always uses it.
     private func pressureValue(for touch: UITouch) -> Double {
         let fallback = min(max(config.pressureFallback, 0), 1)
         guard !config.fixedPressureOnly,
@@ -1917,13 +1920,13 @@ final class PenView: UIView {
     }
 }
 
-/// USB の待受・受信・ペンの送信。すべて main キューで動かす。
+/// USB listener, receiver, and pen sender. Everything runs on the main queue.
 final class FoxPenLink: ObservableObject {
-    /// Playgrounds がビューを作り直しても待受を二重に張らないよう 1 つに固定する。
+    /// Keep one instance so Playgrounds cannot create duplicate listeners when it recreates the view.
     static let shared = FoxPenLink()
 
     @Published var image: UIImage?
-    @Published var status = "USB 待機中"
+    @Published var status = "Waiting for USB"
     @Published var needsRetry = false
     @Published var awaitingAuth = false
     @Published var display = DisplayTransform()
@@ -1941,7 +1944,7 @@ final class FoxPenLink: ObservableObject {
     private var retryGeneration = 0
     private var autoRetryDelay: TimeInterval = 2
     private var listeningEnabled = false
-    /// 49321 が塞がっていることがあるので、49321〜49330 を順に試す。
+    /// Some ports can be occupied, so try 49321-49330 in order.
     private let basePort = 49321
     private let portCount = 10
 
@@ -1990,7 +1993,7 @@ final class FoxPenLink: ObservableObject {
         interactionSerial &+= 1
     }
 
-    /// 待受を張る。USB は usbmuxd が端末の 127.0.0.1 へ中継する。
+    /// Start listening. USB forwards the device's 127.0.0.1 through usbmuxd.
     func startListener() {
         guard listeningEnabled else { return }
         retryWork?.cancel()
@@ -2017,19 +2020,19 @@ final class FoxPenLink: ObservableObject {
                     self.attempts = 0
                     self.autoRetryDelay = 2
                     if self.peer == nil {
-                        self.status = "USB 待機中（\(port) 番）"
+                        self.status = "Waiting for USB (port \(port))"
                     }
                 case .failed(let error):
                     self.listener = nil
                     server.cancel()
                     if self.attempts < self.portCount - 1 {
                         self.attempts += 1
-                        self.status = "待受を準備中…（\(self.basePort + self.attempts) 番）"
+                        self.status = "Preparing listener... (port \(self.basePort + self.attempts))"
                         self.scheduleListenerStart(after: 0.5, resetAttempts: false)
                     } else {
                         self.needsRetry = true
-                        self.status = "49321〜49330 番が全部塞がっています"
-                            + "（\(error.localizedDescription)）。自動で再試行します。"
+                        self.status = "Ports 49321-49330 are all in use"
+                            + " (\(error.localizedDescription)). Retrying automatically."
                         let delay = self.autoRetryDelay
                         self.autoRetryDelay = min(30, self.autoRetryDelay * 2)
                         self.scheduleListenerStart(after: delay, resetAttempts: true)
@@ -2042,7 +2045,7 @@ final class FoxPenLink: ObservableObject {
             server.start(queue: .main)
         } catch {
             needsRetry = true
-            status = "待受を準備できません（\(error.localizedDescription)）。自動で再試行します。"
+            status = "Could not prepare a listener (\(error.localizedDescription)). Retrying automatically."
             let delay = autoRetryDelay
             autoRetryDelay = min(30, autoRetryDelay * 2)
             scheduleListenerStart(after: delay, resetAttempts: true)
@@ -2064,7 +2067,7 @@ final class FoxPenLink: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
-    /// 前面から外れたら待受も接続も手放す。戻ったときにきれいに張り直す。
+    /// Release the listener and connection when leaving the foreground. Rebuild them cleanly on return.
     func pause() {
         listeningEnabled = false
         retryWork?.cancel()
@@ -2085,17 +2088,17 @@ final class FoxPenLink: ObservableObject {
         image = nil
         buffer.removeAll(keepingCapacity: true)
         expected = 0
-        status = "USB 待機中"
+        status = "Waiting for USB"
     }
 
-    /// 前面に戻ったら張り直す。既に張ってあれば何もしない。
+    /// Reconnect on return to the foreground. Do nothing if already listening.
     func resume() {
         listeningEnabled = true
         guard listener == nil else { return }
         attempts = 0
         needsRetry = false
         autoRetryDelay = 2
-        status = "USB 待機中"
+        status = "Waiting for USB"
         startListener()
     }
 
@@ -2104,13 +2107,13 @@ final class FoxPenLink: ObservableObject {
         attempts = 0
         needsRetry = false
         autoRetryDelay = 2
-        status = "待受を準備中…（1）"
+        status = "Preparing listener... (port \(basePort))"
         startListener()
     }
 
     private func accept(_ connection: NWConnection) {
-        // 前の PC が残した接続があっても、新しい接続で置き換える。
-        // そうしないと、PC を再起動したときに待受が塞がったままになる。
+        // Replace any connection left by a previous PC with the new connection.
+        // Otherwise the listener can stay occupied after a PC reboot.
         invalidateInteraction()
         if let old = peer {
             peer = nil
@@ -2124,7 +2127,7 @@ final class FoxPenLink: ObservableObject {
                 let code = Int.random(in: 100000...999999)
                 self.authCode = String(code)
                 self.awaitingAuth = true
-                self.status = "PC から接続されました"
+                self.status = "Connected from the PC"
                 self.send("FOX2 \(code)\n")
                 self.read(connection)
             case .failed, .cancelled:
@@ -2146,7 +2149,7 @@ final class FoxPenLink: ObservableObject {
         authCode = ""
         buffer.removeAll(keepingCapacity: true)
         expected = 0
-        status = "USB 再接続待ち"
+        status = "Waiting for USB reconnect"
     }
 
     private func send(_ text: String) {
@@ -2173,12 +2176,12 @@ final class FoxPenLink: ObservableObject {
         send("K redo\n")
     }
 
-    /// iPad の画面の「接続」を 1 回タップしたとき。PC はこの AUTH を返した
-    /// 待受だけを選ぶ。App Preview は画面が見えないので押されない。
+    /// Called when the iPad screen's "Connect" button is tapped once. The PC chooses
+    /// only the listener that returned this AUTH. App Preview cannot see the screen, so it cannot be tapped.
     func confirmAuth() {
         guard awaitingAuth, !authCode.isEmpty else { return }
         awaitingAuth = false
-        status = "接続中…"
+        status = "Connecting..."
         send("AUTH \(authCode)\n")
     }
 
@@ -2193,7 +2196,7 @@ final class FoxPenLink: ObservableObject {
             self.buffer.append(data)
             if self.expected == 0 && self.buffer.count == 4 {
                 let header = self.buffer.reduce(0) { $0 * 256 + Int($1) }
-                self.expected = header & 0xFFFFFF  // 上位 8 ビットは未使用
+                self.expected = header & 0xFFFFFF  // The upper 8 bits are unused.
                 self.buffer.removeAll(keepingCapacity: true)
                 guard (1...16000000).contains(self.expected) else { self.reset(connection); return }
             } else if self.buffer.count == self.expected {

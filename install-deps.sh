@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# FoxPen USB: 画面取得・USB・仮想入力に必要なシステムパッケージを調べる/入れる。
+# FoxPen USB: check or install the system packages needed for capture, USB, and virtual input.
 set -euo pipefail
 
 python=${FOXPEN_PYTHON:-python3}
 
 usage() {
     cat <<'EOF'
-使い方: bash install-deps.sh [--check|--install|--print]
+Usage: bash install-deps.sh [--check|--install|--print]
 
-  --check    足りない依存を表示する（既定）
-  --print    このディストリビューション向けのインストールコマンドを表示する
-  --install  sudo で不足パッケージを入れる
+  --check    show missing dependencies (default)
+  --print    show the install command for this distribution
+  --install  install missing packages with sudo
 EOF
 }
 
@@ -58,9 +58,9 @@ print_command() {
     mgr=$(manager)
     local pkgs
     if ! pkgs=$(packages "$mgr"); then
-        echo "このディストリビューションのパッケージマネージャは分かりません。"
-        echo "python3 / GTK4 / libadwaita / python-evdev / grim / maim /"
-        echo "libusbmuxd / libimobiledevice / usbmuxd / acl / xrandr を入れてください。"
+        echo "Unknown package manager for this distribution."
+        echo "Install python3 / GTK4 / libadwaita / python-evdev / grim / maim /"
+        echo "libusbmuxd / libimobiledevice / usbmuxd / acl / xrandr."
         return 1
     fi
     if [ "$kind" = "local" ]; then
@@ -99,7 +99,7 @@ check_python() {
 check() {
     local missing=0
     if ! command -v "$python" >/dev/null 2>&1; then
-        printf 'NG  %s（PYTHON で指定した Python が見つかりません）\n' "$python"
+        printf 'NG  %s (the Python specified by PYTHON was not found)\n' "$python"
         return 1
     fi
     check_python "Python $("$python" -c 'import sys; print(sys.version.split()[0])')" \
@@ -123,13 +123,13 @@ install_packages() {
     mgr=$(manager)
     local pkgs
     if ! pkgs=$(packages "$mgr"); then
-        echo "パッケージマネージャが未対応です。" >&2
+        echo "Unsupported package manager." >&2
         return 2
     fi
     local prefix=()
     if [ "$(id -u)" -ne 0 ]; then
         if ! command -v sudo >/dev/null 2>&1; then
-            echo "sudo が必要です。root で実行するか sudo を入れてください。" >&2
+            echo "sudo is required. Run as root or install sudo." >&2
             return 2
         fi
         prefix=(sudo)
@@ -149,17 +149,17 @@ case "$mode" in
     --print) print_command ;;
     --install)
         if check; then
-            echo "依存は揃っています。"
+            echo "Dependencies are satisfied."
         else
             install_packages
             echo
-            echo "インストール後の確認:"
+            echo "Check after installation:"
             check
         fi
         ;;
     -h|--help) usage ;;
     *)
-        echo "使い方: bash install-deps.sh [--check|--install|--print]" >&2
+        echo "Usage: bash install-deps.sh [--check|--install|--print]" >&2
         exit 2
         ;;
 esac

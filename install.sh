@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# FoxPen USB の GUI をユーザー単位で入れる。sudo は使わない。
+# Install the FoxPen USB GUI for the current user. Do not use sudo.
 #
-#   bash install.sh              GUI とアイコン、メニュー登録を入れる
-#   bash install.sh --uninstall  入れたものを消す
+#   bash install.sh              install the GUI, icons, and menu entry
+#   bash install.sh --uninstall  remove the installed files
 #
-# 仮想ペンには python-evdev が要る。system の python に無ければ uv で
-# ~/.local/share/foxpen/venv に作る（probe だけなら無くても動く）。
+# The virtual pen needs python-evdev. If the system Python lacks it, create
+# ~/.local/share/foxpen/venv with uv (probe works without it).
 set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd)
 
@@ -28,7 +28,7 @@ case "${1:-}" in
             rm -f "$unit"
         fi
         rm -rf "$app" "$apps/dev.yomiplush.FoxPen.desktop" "$apps/foxpen.desktop" "$icons/foxpen.svg"
-        echo "FoxPen USB を消しました（設定は ~/.config/foxpen に残っています）"
+        echo "Removed FoxPen USB (settings remain in ~/.config/foxpen)"
         exit 0
         ;;
     -h|--help)
@@ -37,14 +37,14 @@ case "${1:-}" in
         ;;
     '') ;;
     *)
-        echo "使い方: bash install.sh [--uninstall]" >&2
+        echo "Usage: bash install.sh [--uninstall]" >&2
         exit 2
         ;;
 esac
 
-command -v "$python" >/dev/null || { echo "python3 が見つかりません" >&2; exit 1; }
+command -v "$python" >/dev/null || { echo "python3 not found" >&2; exit 1; }
 if ! "$python" -c 'import gi; gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")' 2>/dev/null; then
-    echo "GTK4 と libadwaita の Python バインディングが要ります。" >&2
+    echo "The Python bindings for GTK4 and libadwaita are required." >&2
     echo "Debian/Ubuntu: sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1" >&2
     echo "Fedora:         sudo dnf install python3-gobject gtk4 libadwaita" >&2
     echo "Arch:           sudo pacman -S python-gobject gtk4 libadwaita" >&2
@@ -60,29 +60,27 @@ install -m 644 "$here/share/foxpen.svg" "$icons/foxpen.svg"
 
 backend=$python
 if "$python" -c 'import evdev' 2>/dev/null; then
-    :  # system の python で足りる
+    :  # The system Python is enough.
 elif [ -x "$app/venv/bin/python" ] && "$app/venv/bin/python" -c 'import evdev' 2>/dev/null; then
     backend=$app/venv/bin/python
 elif command -v uv >/dev/null; then
-    echo "python-evdev を $app/venv に入れます（数十秒かかります）"
+    echo "Installing python-evdev into $app/venv (this takes a few tens of seconds)"
     uv venv --quiet "$app/venv" 2>/dev/null || uv venv --quiet --clear "$app/venv"
     uv pip install --quiet --python "$app/venv/bin/python" evdev
     backend=$app/venv/bin/python
 else
-    echo "python-evdev がありません。probe だけ動きます（各ディストリの python3-evdev を入れる）" >&2
+    echo "python-evdev is not available. Only probe works (install python3-evdev for your distribution)." >&2
 fi
 printf '%s\n' "$backend" > "$app/backend-python"
 
-# 窓とメニューを結びつけるため、desktop entry の名前はアプリ ID に合わせる。
+# Match the desktop entry name to the application ID so the window and menu can associate.
 rm -f "$apps/foxpen.desktop"
 cat > "$apps/dev.yomiplush.FoxPen.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=FoxPen USB
-Name[ja]=FoxPen USB（iPad 液タブ）
 GenericName=Tablet display for iPad
 Comment=Mirror the screen to an iPad and draw with Apple Pencil
-Comment[ja]=iPad に画面を映し、Apple Pencil で Krita に描く
 Exec="$app/foxpen_gui.py"
 TryExec=$app/foxpen_gui.py
 Icon=foxpen
@@ -104,7 +102,7 @@ if command -v gtk-update-icon-cache >/dev/null; then
     gtk-update-icon-cache -q -t "$data/icons/hicolor" >/dev/null 2>&1 || true
 fi
 
-# iPad を USB でつないだとき、GUI が閉じていれば GUI を起動する。
+# Start the GUI when an iPad is connected over USB and the GUI is closed.
 install -d "$unit_dir"
 cat > "$unit" <<UNIT
 [Unit]
@@ -129,13 +127,13 @@ if command -v systemctl >/dev/null && systemctl --user show-environment >/dev/nu
     systemctl --user enable foxpen-watch.service >/dev/null 2>&1 || true
     systemctl --user restart foxpen-watch.service >/dev/null 2>&1 || true
 else
-    echo "systemd のユーザーサービスが使えないため、USB 接続での自動起動は無効です" >&2
+    echo "Systemd user services are unavailable, so auto-start on USB connection is disabled" >&2
 fi
 
 echo
-echo "入りました: $app"
-echo "  メニュー（Super+Space）の「FoxPen USB」から起動できます"
-echo "  iPad を USB でつなぐと GUI が自動で立ち上がります"
-echo "  GUI の「開始」→ iPad の「接続」の順に押すと転送が始まります"
-echo "  表示なしの検査: $python $app/foxpen_gui.py --self-test"
-echo "  バックエンド: $backend"
+echo "Installed: $app"
+echo "  Launch it from the menu (Super+Space) under \"FoxPen USB\""
+echo "  Connect an iPad over USB and the GUI starts automatically"
+echo "  Press Start in the GUI, then Connect on the iPad, to begin streaming"
+echo "  Headless check: $python $app/foxpen_gui.py --self-test"
+echo "  Backend: $backend"

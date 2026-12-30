@@ -1,4 +1,4 @@
-"""配布用のシェルスクリプトを、実システムを変えずに検証する。"""
+"""Verify distribution shell scripts without changing the real system."""
 import os
 import re
 import stat
@@ -30,7 +30,7 @@ class LauncherTests(unittest.TestCase):
     def test_bootstrap_rejects_unknown_argument(self):
         result = self.run_script('bootstrap.sh', '--nothing')
         self.assertEqual(result.returncode, 2)
-        self.assertIn('使い方', result.stderr)
+        self.assertIn('Usage', result.stderr)
 
     def test_install_deps_help(self):
         result = self.run_script('install-deps.sh', '--help')
@@ -42,7 +42,7 @@ class LauncherTests(unittest.TestCase):
             executable = Path(tmp) / manager
             executable.write_text('#!/bin/sh\nexit 0\n', encoding='utf-8')
             executable.chmod(executable.stat().st_mode | stat.S_IXUSR)
-            # --print はシェル組み込みだけで動くので、この PATH だけで足りる。
+            # --print uses only shell builtins, so this PATH is enough.
             return self.run_script('install-deps.sh', '--print', path=tmp)
 
     def test_package_command_for_each_distro(self):
@@ -65,7 +65,7 @@ class LauncherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             result = self.run_script('install-deps.sh', '--print', path=tmp)
         self.assertEqual(result.returncode, 1)
-        self.assertIn('分かりません', result.stdout)
+        self.assertIn('Unknown package manager', result.stdout)
 
 
 class AppRunTests(unittest.TestCase):
@@ -93,7 +93,7 @@ class AppRunTests(unittest.TestCase):
                 capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue(marker.exists())
-            self.assertIn('インストールが完了しました', result.stdout)
+            self.assertIn('FoxPen USB installation complete.', result.stdout)
 
 
 class BuildAppImageTests(unittest.TestCase):
@@ -125,7 +125,7 @@ class BuildAppImageTests(unittest.TestCase):
             checksum = (outdir / (image.name + '.sha256')).read_text()
             self.assertEqual(
                 checksum.split()[1], image.name,
-                'sha256sum -c をダウンロード先で実行できるようファイル名だけを書く')
+                'Write only the file name so sha256sum -c works in the download directory')
             verify = subprocess.run(
                 ['sha256sum', '-c', image.name + '.sha256'],
                 cwd=outdir, capture_output=True, text=True, timeout=10)
@@ -145,7 +145,7 @@ class IpadCompatibilityTests(unittest.TestCase):
         self.assertEqual(mirror, source)
 
     def test_palm_only_does_not_cancel_finger_gestures(self):
-        """手のひらを置いても、Apple Pencil 非接触なら指ジェスチャーを止めない。"""
+        """Placing a palm must not cancel finger gestures when Apple Pencil is not touching."""
         source = (ROOT / 'FoxPen.swiftpm/FoxPen.swift').read_text(encoding='utf-8')
         self.assertNotIn('!cfg.genericStylus && !palmTouches.isEmpty', source)
         self.assertNotIn('} else if !palmTouches.isEmpty {', source)

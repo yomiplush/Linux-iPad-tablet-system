@@ -15,11 +15,11 @@
   <rect x="16" y="16" width="480" height="480" rx="112" fill="none"
         stroke="#ff8f4d" stroke-opacity="0.22" stroke-width="4"/>
 
-  <!-- 引いた線 -->
+  <!-- Drawn line -->
   <path d="M132 402 Q 168 386 196 344" fill="none" stroke="#ff8f4d"
         stroke-opacity="0.85" stroke-width="16" stroke-linecap="round"/>
 
-  <!-- ペン（左下を先端に向けて 45 度） -->
+  <!-- Pen (tip pointing down-left at a 45-degree angle) -->
   <g transform="rotate(45 256 256)">
     <rect x="230" y="92" width="52" height="192" rx="16" fill="#e9e9ef"/>
     <rect x="244" y="106" width="10" height="140" rx="5" fill="#ffffff" opacity="0.6"/>

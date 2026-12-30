@@ -1,4 +1,4 @@
-"""foxpen_watch のセッション環境補完テスト。"""
+"""Session environment completion tests for foxpen_watch."""
 import os
 import unittest
 from unittest.mock import patch

@@ -1,7 +1,7 @@
-"""GUI とテストで共有する、GTK に依存しない部分。
+"""Parts shared by the GUI and tests that do not depend on GTK.
 
-foxpen.py は `FOXPEN_EVENTS=1` のとき、stderr に 1 行ずつ JSON を出す。
-ここではその読み取りと、子プロセスの起動・停止・6 桁の受け渡しを持つ。
+When FOXPEN_EVENTS=1, foxpen.py prints one JSON object per line to stderr.
+This module reads those lines and handles child process start/stop and six-digit delivery.
 """
 import json
 import glob
@@ -23,7 +23,7 @@ def config_path():
 
 
 def load_options(path=None):
-    """保存した設定を読む。壊れていても既定値で動く。"""
+    """Read saved settings. Works with defaults even when the file is corrupt."""
     options = dict(DEFAULTS)
     try:
         with open(path or config_path(), encoding='utf-8') as handle:
@@ -38,8 +38,8 @@ def load_options(path=None):
             version = int(saved.get('config_version', 1))
         except (TypeError, ValueError):
             version = 1
-        # 0.10 までの既定 24 は「上限」として固定されていた。0.11 の自動調整を
-        # 有効にするため、旧版の既定値だけを一度だけ引き上げる。
+        # Up through 0.10, the default 24 was fixed as the "upper limit". Raise only the
+        # old default once so that the 0.11 adaptive control takes effect.
         if version < 2 and options.get('fps') == 24:
             options['fps'] = DEFAULTS['fps']
     try:
@@ -58,10 +58,10 @@ def save_options(options, path=None):
 
 
 def backend_python(app_dir):
-    """evdev が入っている Python を選ぶ。
+    """Choose a Python that has evdev installed.
 
-    GUI は gi（GTK）が要るので system の python で動かし、仮想ペンを作る
-    側だけ evdev 入りの venv を使う。install.sh が backend-python に書く。
+    The GUI needs gi (GTK), so it runs with the system Python; only the virtual
+    pen side uses the evdev-enabled venv. install.sh writes backend-python.
     """
     written = ''
     try:
@@ -76,7 +76,7 @@ def backend_python(app_dir):
 
 
 def usb_device_ids():
-    """USB 接続の iOS 端末 ID。usbmuxd が居なければ空。"""
+    """USB-connected iOS device IDs, or empty when usbmuxd is unavailable."""
     try:
         out = subprocess.check_output(
             ['idevice_id', '-l'], stderr=subprocess.DEVNULL, timeout=3)
@@ -86,7 +86,7 @@ def usb_device_ids():
 
 
 def niri_socket():
-    """niri の IPC ソケット。環境に無ければ実行時ディレクトリから探す。"""
+    """niri IPC socket. If it is not in the environment, search the runtime directory."""
     sock = os.environ.get('NIRI_SOCKET')
     if sock and os.path.exists(sock):
         return sock
@@ -99,7 +99,7 @@ def niri_socket():
 
 
 def focus_niri_window(app_id, pid):
-    """niri の窓を前面へ。niri 以外では何もしない。"""
+    """Bring the niri window to the front. Do nothing outside niri."""
     if not shutil.which('niri'):
         return False
     sock = niri_socket()
@@ -125,7 +125,7 @@ def focus_niri_window(app_id, pid):
 
 
 def command(python, script, options):
-    """foxpen.py の起動引数。"""
+    """Arguments for starting foxpen.py."""
     args = [python, '-B', script, '--stats', '--auto']
     if options.get('probe'):
         args.append('--probe')
@@ -137,10 +137,10 @@ def command(python, script, options):
 
 
 def cleanup_stale(script, exclude='foxpen_gui.py'):
-    """前回の残り（同じ foxpen.py と inetcat）を止めて、PID の一覧を返す。
+    """Stop leftovers from a previous run (the same foxpen.py and inetcat), and return their PIDs.
 
-    GUI が異常終了すると foxpen.py と inetcat が残り、iPad 側の 1 本だけの
-    接続枠を塞いでいた。自分自身と GUI は消さない。
+    If the GUI crashes, foxpen.py and inetcat remain and occupy the iPad's single
+    connection slot. Do not remove this process or the GUI.
     """
     stopped = []
     if not os.path.isdir('/proc'):
@@ -170,7 +170,7 @@ def cleanup_stale(script, exclude='foxpen_gui.py'):
 
 
 def parse_event(line):
-    """JSON イベントの行なら dict、それ以外は None。"""
+    """Return a dict for a JSON event line, otherwise None."""
     if not line.startswith('{'):
         return None
     try:
@@ -183,9 +183,9 @@ def parse_event(line):
 
 
 class Session:
-    """foxpen.py を子プロセスとして動かし、行とイベントをコールバックへ渡す。
+    """Run foxpen.py as a child process and pass lines and events to callbacks.
 
-    コールバックは読み取りスレッドから呼ばれる。GTK 側は idle_add で受ける。
+    Callbacks are called from the reader thread. GTK receives them through idle_add.
     """
 
     def __init__(self, python, script, options, on_line=None, on_event=None,
@@ -223,7 +223,7 @@ class Session:
         self.on_exit(code)
 
     def send_code(self, code):
-        """6 桁を stdin へ渡す。"""
+        """Pass the six digits to stdin."""
         if self.proc is None or self.proc.poll() is not None:
             return False
         try:
@@ -237,7 +237,7 @@ class Session:
         return self.proc is not None and self.proc.poll() is None
 
     def stop(self):
-        """SIGTERM で止める。foxpen.py がペンを離して inetcat も片付ける。"""
+        """Stop with SIGTERM. foxpen.py lifts the pen and cleans up inetcat."""
         if self.running():
             try:
                 self.proc.terminate()
@@ -245,7 +245,7 @@ class Session:
                 pass
 
     def close(self):
-        """パイプを閉じる。終了後に呼ぶ。"""
+        """Close the pipes. Call after exit."""
         for pipe in (getattr(self.proc, 'stdout', None), getattr(self.proc, 'stdin', None)):
             try:
                 if pipe is not None:

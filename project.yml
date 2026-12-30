@@ -1,6 +1,6 @@
-# XcodeGen spec — GitHub Actions の macOS ランナーで Xcode プロジェクトを作る。
-# Swift Playgrounds の .swiftpm はそのままでは CLI ビルドしにくいので、
-# 同じ Swift ソース（FoxPen.swift）を通常の iOS アプリとしてビルドする。
+# XcodeGen spec — build an Xcode project on the GitHub Actions macOS runner.
+# The Swift Playgrounds .swiftpm package is awkward to build from the CLI, so
+# build the same Swift source (FoxPen.swift) as a normal iOS app.
 name: FoxPen
 
 options:
@@ -12,12 +12,12 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    # 符号なしでビルドし、署名はサイドロードツールに任せる。
+    # Build unsigned; sideloading tools handle signing.
     CODE_SIGNING_REQUIRED: "NO"
     CODE_SIGNING_ALLOWED: "NO"
     CODE_SIGN_IDENTITY: ""
-    MARKETING_VERSION: "0.11.4"
-    CURRENT_PROJECT_VERSION: "21"
+    MARKETING_VERSION: "0.12.0"
+    CURRENT_PROJECT_VERSION: "22"
 
 targets:
   FoxPen:

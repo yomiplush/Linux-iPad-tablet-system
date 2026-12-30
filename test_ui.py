@@ -1,4 +1,4 @@
-"""foxpen_ui のテスト。GTK を使わないので、表示のない環境でも走る。"""
+"""Tests for foxpen_ui. They do not use GTK, so they run in a headless environment."""
 import importlib.util
 import json
 import os
@@ -15,10 +15,10 @@ import foxpen_ui as ui
 FAKE = '''\
 import json, sys
 print(json.dumps({"event": "code", "value": "123456"}), flush=True)
-print("おはよう", flush=True)
+print("hello", flush=True)
 code = sys.stdin.readline().strip()
 print("code:" + code, flush=True)
-print(json.dumps({"event": "stop", "reason": "user", "message": "テスト"}), flush=True)
+print(json.dumps({"event": "stop", "reason": "user", "message": "test"}), flush=True)
 sys.exit(0)
 '''
 
@@ -165,7 +165,7 @@ class DeviceTests(unittest.TestCase):
 
 class GuiPollTests(unittest.TestCase):
     def _load_gui(self):
-        """GI が無い環境でも _poll_device だけを動かせるようにする。"""
+        """Allow _poll_device to run even when GI is unavailable."""
         gi = types.ModuleType('gi')
         gi.require_version = lambda *args: None
         repository = types.ModuleType('gi.repository')
@@ -199,8 +199,8 @@ class GuiPollTests(unittest.TestCase):
             self.assertTrue(window._poll_device())
         window.on_start.assert_not_called()
         window._bring_to_front.assert_called_once()
-        self.assertEqual(window._status.call_args.args[0], '開始待ち')
-        self.assertIn('「開始」', window._status.call_args.args[1])
+        self.assertEqual(window._status.call_args.args[0], 'Waiting to start')
+        self.assertIn('Start', window._status.call_args.args[1])
 
         with patch.object(ui, 'usb_device_ids', return_value=['00008112-test']):
             window._poll_device()
@@ -241,11 +241,11 @@ class SessionTests(unittest.TestCase):
         events, lines, exits = [], [], []
         session = self._session(
             FAKE, on_event=events.append, on_line=lines.append, on_exit=exits.append).start()
-        self.assertTrue(wait_for(lambda: events), 'code イベントが来ない')
+        self.assertTrue(wait_for(lambda: events), 'No code event')
         self.assertEqual(events[0], {'event': 'code', 'value': '123456'})
         self.assertTrue(session.send_code('123456\n'))
         self.assertTrue(wait_for(lambda: exits))
-        self.assertEqual(lines[0], 'おはよう')
+        self.assertEqual(lines[0], 'hello')
         self.assertIn('code:123456', lines)
         self.assertEqual(exits, [0])
         self.assertEqual(events[-1]['event'], 'stop')
@@ -256,8 +256,8 @@ class SessionTests(unittest.TestCase):
         session = self._session(SLEEP, on_line=lines.append, on_exit=exits.append).start()
         self.assertTrue(wait_for(lambda: 'started' in lines))
         session.stop()
-        self.assertTrue(wait_for(lambda: exits), '停止できない')
-        self.assertLess(exits[0], 0, 'SIGTERM で終わる')
+        self.assertTrue(wait_for(lambda: exits), 'Could not stop')
+        self.assertLess(exits[0], 0, 'Exits on SIGTERM')
         self.assertFalse(session.running())
 
     def test_send_code_when_not_running(self):

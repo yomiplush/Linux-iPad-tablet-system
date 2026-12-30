@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="ja">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<title>FoxPen USB — iPadOS 16 以降の iPad を液タブにする</title>
-<meta name="description" content="PC の画面を iPad に映し、Apple Pencil や汎用スタイラスで Krita に描く。iPadOS 16 以降の iPad 全機種、1本指描画、固定筆圧、2本指回転、手のひらを置いたままの指操作、フレームレート自動調整に対応。USB 1 本で動く試作。">
+<title>FoxPen USB — turn an iPad into a pen display for Linux</title>
+<meta name="description" content="Mirror a Linux PC screen to an iPad over USB and draw in Krita with Apple Pencil or a generic stylus. Supports every iPad that can run iPadOS 16 or later, one-finger drawing, fixed pressure, two-finger rotation, three-finger panning, finger gestures with a resting palm, and adaptive frame rate.">
 <style>
   :root {
     color-scheme: dark;
@@ -23,10 +23,10 @@
     margin: 0;
     background: var(--bg);
     color: var(--text);
-    font: 16px/1.75 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    font: 16px/1.75 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
     padding: 32px 20px 64px;
   }
-  main { max-width: 720px; margin: 0 auto; }
+  main { max-width: 760px; margin: 0 auto; }
   header { display: flex; align-items: center; gap: 14px; margin-bottom: 4px; }
   header img { width: 44px; height: 44px; border-radius: 12px; }
   h1 { font-size: 1.55rem; margin: 0; letter-spacing: .01em; }
@@ -37,6 +37,7 @@
     padding-bottom: 8px;
     border-bottom: 1px solid var(--line);
   }
+  h3 { font-size: .98rem; margin: 24px 0 8px; }
   p { margin: 0 0 14px; }
   ol, ul { margin: 0 0 14px; padding-left: 1.3em; }
   li { margin-bottom: 8px; }
@@ -118,238 +119,245 @@
     <img src="icon.svg" alt="">
     <h1>FoxPen USB</h1>
   </header>
-  <p class="tag">PC の画面とマウスカーソルを iPad に映し、Apple Pencil や汎用スタイラスで描く。iPadOS 16 以降の iPad 全機種に対応。1本指でも描く汎用スタイラスモード、固定筆圧、2本指の回転、手のひらを置いたままの指操作、取得と USB の実測によるフレームレート自動調整、ドラッグできる設定ボタン付き。Linux の X11 と niri / Hyprland / sway に対応（0.11.0）。</p>
+  <p class="tag">Mirror a Linux PC screen and mouse cursor to an iPad, and draw with Apple Pencil or a generic stylus. Supports every iPad that can run iPadOS 16 or later, one-finger generic-stylus drawing, fixed pressure, two-finger rotation, three-finger panning, finger gestures while a palm rests, adaptive frame rate, and a draggable settings button. Works on X11 and Wayland niri / Hyprland / sway on Linux. Version 0.12.0.</p>
 
   <div class="warn">
-    <b>iPadOS 27 の Swift Playgrounds で黒いとき</b><br>
-    右側の <b>App Preview</b> は「Preview paused」や真っ黒のまま止まることがあります（Swift Playgrounds 側の不具合）。
-    FoxPen は App Preview を使わず、<b>▶ を押して全画面実行</b>してください。全画面なら動きます。
+    <b>Black screen on iPadOS 27 Swift Playgrounds</b><br>
+    The <b>App Preview</b> on the right can stop at "Preview paused" or stay black (a Swift Playgrounds defect).
+    FoxPen does not use App Preview. <b>Press the Play button (▶) and run full screen.</b> Full screen works.
   </div>
 
   <div class="warn">
-    <b>「FoxPen Crashed / Build failed」のとき</b><br>
-    0.7.0 build 11 は認証コードの型エラーでコンパイルできませんでした。build 17 に入れ直してください。
-    Swift Playgrounds のウィンドウを全部閉じて iPad を再起動し、FoxPen のプロジェクトを1つだけ開いて <b>▶</b> を押します。
-    直らない場合は、下のサイドロード用 IPA を使ってください。
+    <b>"FoxPen Crashed" or "Build failed"</b><br>
+    The old 0.7.0 build 11 did not compile because of an authentication type error. Use the current 0.12.0 project or IPA.
+    Close all Swift Playgrounds windows, restart the iPad, open only this FoxPen project, and press <b>▶</b>.
+    If it still fails, use the sideload IPA below.
   </div>
 
-  <img class="shot" src="gui.png?v=0.11.0" alt="FoxPen USB のウィンドウ。状態、ログ、開始と停止が見える。iPad で「接続」を待つ状態では 6 桁の入力欄は出ない。">
+  <img class="shot" src="gui.png?v=0.12.0" alt="FoxPen USB window showing status, the log, and Start and Stop buttons. While waiting for the iPad Connect button, no six-digit field is shown.">
 
-  <h2>これは何</h2>
-  <p>Linux の画面を JPEG にして USB 経由で iPad に送り、ペンの座標と筆圧を PC の仮想ペンとして返します。iPad 側で Krita を開き、PC の画面越しに線を引くと、そのまま PC の Krita に描けます。画面取得は X11 の maim と、Wayland の niri / Hyprland / sway の grim に対応します。外部サーバーもネットワークも使いません。0.11.0 では、Apple Pencil が画面に触れていないとき、手のひらを置いたままでも2本指の拡大・回転・移動と2本/3本指タップを使えるようにしました。PC 側は画面取得と受信確認の実測からフレームレートを自動調整し、追いつかないときは可変フレームレートにします。0.10.0 では、対応OSを iPadOS 16 以降の iPad 全機種に広げ、汎用スタイラスの1本指描画と、筆圧が取れないペンの固定筆圧を追加しました。0.9.0 の2本指回転・パームリジェクション・筆圧カーブ・自己診断も使えます。</p>
+  <h2>What it does</h2>
+  <p>FoxPen turns a Linux screen into JPEG frames and sends them to the iPad over USB. It returns pen coordinates and pressure to the PC as a virtual pen. Open Krita on the iPad, draw on the mirrored PC screen, and the strokes go into Krita on the PC. Screen capture uses maim on X11 and grim on Wayland niri / Hyprland / sway. No external server or network is used.</p>
+  <p>Version 0.12.0 fixes finger input so two-finger zoom, rotation, and pan and three-finger pan are reliable, with strict tap priority: the display does not move while a gesture can still be a two-finger undo or three-finger redo tap. The settings button is a UIKit control, so it no longer consumes finger touches. Pointer events, upright rotation, palm rejection while Apple Pencil is away, and adaptive frame rate from measured capture and USB acknowledgement remain available. The interface, PC tools, docs, tests, CI, installers, and this site are all in English in 0.12.0.</p>
 
-  <h2>対応する iPad とペン</h2>
+  <h2>Supported iPads and pens</h2>
   <ul>
-    <li><b>iPadOS 16 以降の iPad 全機種</b>（iPadOS 16 に更新できるモデル）。iPadOS 15 以前の iPad と iPhone は対象外です。</li>
-    <li>お使いの iPad に対応する <b>Apple Pencil（第1/第2/USB-C/Pro）</b>。Apple Pencil は設定に関係なく即時に描けます。筆圧対応モデルは筆圧を使い、USB-C の Apple Pencil は筆圧非対応なので固定筆圧になります。Apple Pencil が画面に触れている間は指の操作を止めます。画面から離せば、パームリジェクションがオンのとき、手のひらを置いたままでも2本指操作とタップができます。</li>
-    <li><b>汎用スタイラス</b>（iPadOS から指タッチとして届くもの）や指は、設定「汎用スタイラス」→「1本指でも描く」をオンにして使います（既定オフ）。2本指の拡大・回転・タップはオンでも使えます。描き始めは約0.08秒待ち、2本目の指を遅れて置くと短い線が残ることがあります。</li>
-    <li>筆圧が取れないペンや筆圧が不安定なときは、設定「筆圧調整」の固定筆圧（5〜100%、既定50%）と「常に固定筆圧で描く（筆圧を使わない）」を使います。固定値は筆圧カーブを通しませんが、PC 側の <code>--gamma</code> は掛かります。</li>
-    <li>汎用スタイラスで手のひらを置く場合は「パームリジェクション」をオンにします。オンのときは手のひらと判定した接触を無視し、パームを置いたまま描画と2本指操作を続けられます。オフのときは大きな接触も指として扱います。</li>
-    <li>古い iPad では性能が低いことがあります。重いときは PC 側の <code>--fps</code>、<code>--quality</code>、<code>--scale</code> を下げます。iPadOS 16 の古い Swift Playgrounds で zip を開けない場合は、符号なし IPA を使ってください。</li>
-    <li>フレームレートは PC 側が画面取得と USB の受信確認を実測して自動調整します。<code>--fps</code> は上限（既定60）で、処理が目標より遅いときは待ちを入れず可変にします。GUI の「上限 fps（自動調整）」と <code>--stats</code> で実際の fps、取得、受信確認を確認できます。</li>
+    <li><b>Every iPad that can run iPadOS 16 or later.</b> iPads limited to iPadOS 15 or earlier and iPhone are not supported.</li>
+    <li>A compatible <b>Apple Pencil (1st, 2nd, USB-C, or Pro)</b>. Apple Pencil draws immediately regardless of settings. Pressure-capable models use pressure; Apple Pencil (USB-C) has no pressure sensing and uses fixed pressure. While Apple Pencil touches the screen, finger gestures stop. Lift it and finger gestures continue, even with a palm resting.</li>
+    <li><b>Generic styluses</b> that iPadOS reports as finger touches, or a finger, draw when <b>Generic stylus &gt; Draw with one finger</b> is on (off by default). Two-finger zoom, rotation, and taps remain available. Drawing starts after a short delay; if the second finger arrives late, a short line can remain.</li>
+    <li>For a pen without pressure, use <b>Pressure &gt; Pressure for pens without force</b> and <b>Always use fixed pressure</b>. The fixed value bypasses the pressure curve, but PC <code>--gamma</code> still applies.</li>
+    <li>When resting a palm while using a generic stylus, turn on <b>Ignore palms</b>. With it on, palm-classified contacts are ignored and drawing and finger gestures continue. With it off, large contacts are treated as fingers.</li>
+    <li>Older iPads can be slow. Lower PC <code>--fps</code>, <code>--quality</code>, and <code>--scale</code>. If older Swift Playgrounds on iPadOS 16 cannot open the ZIP, use the unsigned IPA.</li>
+    <li>The PC adjusts frame rate from measured capture and USB acknowledgement times. <code>--fps</code> is an upper limit (default 60); frames slower than the target are sent without waiting, so the rate varies. The GUI fps label and <code>--stats</code> show actual fps, capture, and acknowledgement times.</li>
   </ul>
 
-  <h2>対応する Linux</h2>
+  <h2>Supported Linux desktops</h2>
   <table>
-    <tr><th>セッション</th><th>取得</th><th>備考</th></tr>
-    <tr><td>X11（GNOME / KDE / Xfce などの X11 セッション）</td><td><code>maim</code></td><td>カーソル込み。<code>--scale</code> は原寸</td></tr>
-    <tr><td>Wayland niri / Hyprland / sway</td><td><code>grim</code></td><td>カーソル込み</td></tr>
-    <tr><td>Wayland GNOME / KDE Plasma</td><td>—</td><td>未対応。X11 セッションを選ぶ</td></tr>
+    <tr><th>Session</th><th>Capture</th><th>Notes</th></tr>
+    <tr><td>X11 (GNOME, KDE, Xfce, and other X11 sessions)</td><td><code>maim</code></td><td>Includes the cursor. <code>--scale</code> is unavailable; frames are sent at native size.</td></tr>
+    <tr><td>Wayland niri</td><td><code>grim</code></td><td>Includes the cursor.</td></tr>
+    <tr><td>Wayland Hyprland</td><td><code>grim</code></td><td>Includes the cursor.</td></tr>
+    <tr><td>Wayland sway</td><td><code>grim</code></td><td>Includes the cursor.</td></tr>
+    <tr><td>Wayland GNOME / KDE Plasma</td><td>Unsupported</td><td>Choose an X11 session at login or use a supported compositor.</td></tr>
   </table>
-  <p class="note">Debian/Ubuntu、Fedora、Arch、openSUSE のパッケージ名を <code>install-deps.sh</code> に用意しています。Ubuntu 24.04 以外での実機導入は未確認です。Wayland の GNOME / KDE は、画面取得の仕組みがコンポジタごとに違うため、確実な手段ができるまで対応を限定しています。</p>
+  <p class="note">Package names for Debian/Ubuntu, Fedora, Arch, and openSUSE are provided in <code>install-deps.sh</code>. Installation on distributions other than Ubuntu 24.04 was not verified. GNOME and KDE Plasma Wayland sessions are limited because each compositor handles screen capture differently.</p>
 
-  <h2>使い方</h2>
+  <h2>How to use</h2>
   <ol class="steps">
-    <li><b>iPadOS 16 以降の iPad で FoxPen を全画面起動する。</b><br>
-      Swift Playgrounds で <code>FoxPen.swiftpm</code> を開き、<b>▶ を押して全画面実行</b>します。
-      「USB 待機中」が出たらそのまま前面に置きます。右側の App Preview は黒いままのことがあるので見ません。
-      うまく開けないときは同梱の <code>FoxPen.txt</code> を新しい App に貼り付けます。
-      iPadOS 16 の古い Swift Playgrounds で開けない場合は、符号なし IPA を使ってください。
+    <li><b>Run FoxPen full screen on an iPad with iPadOS 16 or later.</b><br>
+      Open <code>FoxPen.swiftpm</code> in Swift Playgrounds and <b>press ▶ to run full screen</b>.
+      When <b>Waiting for USB</b> appears, leave it in front. Do not use the App Preview on the right; it can stay black.
+      If the project cannot be opened, paste the included <code>FoxPen.txt</code> into a new App.
+      If older Swift Playgrounds on iPadOS 16 cannot open it, use the unsigned IPA.
     </li>
-    <li><b>USB-C または Lightning（データ通信対応）でつなぐと、PC の GUI が自動で立ち上がります。</b><br>
-      ケーブルなら iPad のロックを解除してこの PC を信頼します。iPad の USB 接続を検知すると、GUI が前面に出て待機します。この時点ではまだ接続を試みません。<b>PC の GUI で「開始」を押してから</b>待受を探し始めます。
-      経路は USB、画面はミラーだけです。
-      <code>/dev/uinput</code> の権限が無いときは窓の案内から用意できます。
+    <li><b>Connect with a data-capable USB-C or Lightning cable. The PC GUI opens automatically.</b><br>
+      Unlock the iPad and trust this PC. When USB is detected, the GUI comes to the front and waits. It does not try to connect yet.
+      <b>Press Start in the PC GUI</b> to begin scanning listeners. The transport is USB and the screen mode is mirroring only.
+      If <code>/dev/uinput</code> is not writable, the window offers a permission setup step.
     </li>
-    <li><b>iPad の「接続」を 1 回タップする。</b><br>
-      「開始」を押して PC が FoxPen の待受を見つけると、全画面の FoxPen に「PC から接続されました」と大きな <b>接続</b> ボタンが出ます。これを 1 回タップすると、映像の転送が始まります。
-      PC の画面に番号は出ません。App Preview が裏で待受を張っていても、見えている全画面の「接続」をタップするので選び間違えません。
+    <li><b>Tap Connect once on the iPad.</b><br>
+      After Start finds a FoxPen listener, the full-screen app shows <b>The PC is connected</b> and a large <b>Connect</b> button. Tap it once to start video. The PC window does not display a code. If App Preview is also listening, the visible full-screen Connect button selects the right listener.
     </li>
   </ol>
-  <p class="note">Krita はタブレットテスターで <code>FoxPen USB Tablet</code> を選び、筆圧で太さの変わるブラシを使ってください。初回は画面の中央と四隅で位置を確かめます。</p>
-  <p class="note"><b>汎用スタイラスや指で描く場合。</b> 設定の「汎用スタイラス」→「1本指でも描く」をオンにし、手のひらを置くときは「パームリジェクション」もオンにします。Apple Pencil は設定に関係なく即時に描けます。1本指描画は約0.08秒待って始まり、2本目の指を遅れて置くと短い線が残ることがあります。Apple Pencil が画面に触れていなければ、手のひらを置いたままでも2本指操作とタップができます。</p>
+  <p class="note">In Krita, use the tablet tester to confirm <code>FoxPen USB Tablet</code>, then select a pressure-sensitive brush. First test strokes at the center and near the corners.</p>
+  <p class="note"><b>Drawing with a generic stylus or finger.</b> Turn on <b>Generic stylus &gt; Draw with one finger</b>, and turn on <b>Ignore palms</b> when resting your palm. Apple Pencil draws immediately regardless of settings. One-finger drawing waits about 0.08 seconds and can leave a short line if a second finger arrives late. If Apple Pencil is away, two-finger gestures and taps continue while a palm rests.</p>
 
-  <h2>指の操作と設定</h2>
+  <h2>Finger gestures and settings</h2>
   <table>
-    <tr><th>操作</th><th>動き</th></tr>
-    <tr><td>1本指描画（「1本指でも描く」がオンのとき）</td><td>汎用スタイラスや指1本で描く。Apple Pencil は常に即時。2本目の指が来たら2本指操作に切り替える</td></tr>
-    <tr><td>2本指ピンチ</td><td>iPad の表示だけを 1〜5 倍に拡大・縮小。PC の画面は変わらない</td></tr>
-    <tr><td>2本指回転</td><td>iPad の表示だけを左右に回す（-180〜180度）。PC の画面は回らない</td></tr>
-    <tr><td>2本指ドラッグ</td><td>拡大・回転中の表示を移動</td></tr>
-    <tr><td>2本指タップ</td><td>PC の Ctrl+Z（元に戻す）</td></tr>
-    <tr><td>3本指タップ</td><td>PC の Ctrl+Shift+Z（やり直す）</td></tr>
+    <tr><th>Gesture</th><th>Action</th></tr>
+    <tr><td>One-finger drawing (<b>Draw with one finger</b> on)</td><td>Draw with a generic stylus or one finger. Apple Pencil always draws immediately. A second finger switches to two-finger gestures.</td></tr>
+    <tr><td>Two-finger pinch</td><td>Zoom the iPad display only from 1x to 5x. The PC screen is unchanged.</td></tr>
+    <tr><td>Two-finger rotation</td><td>Rotate the iPad display only from -180° to 180°. The PC screen does not rotate.</td></tr>
+    <tr><td>Two-finger drag</td><td>Pan the display while it is zoomed or rotated.</td></tr>
+    <tr><td>Three-finger drag</td><td>Pan the display. A three-finger tap still sends redo.</td></tr>
+    <tr><td>Two-finger tap</td><td>Send Ctrl+Z (undo) to the PC.</td></tr>
+    <tr><td>Three-finger tap</td><td>Send Ctrl+Shift+Z (redo) to the PC.</td></tr>
   </table>
-  <p class="note"><b>1本指描画（設定オン時）。</b> 最初の指を置いてから約0.08秒待って描き始めます。待っている間の移動も記録し、2本目の指が来たら記録を捨てて2本指操作に切り替えます。描き始めたあとに2本目の指を置くと、短い線が残ることがあります。Apple Pencil は設定に関係なく即時に描きます。オフのとき、指は表示操作とショートカットだけに使います。</p>
-  <p class="note">タップは 0.7 秒未満、移動 8 ポイント以下、最大 3 本指のときだけ送ります。Krita など対象のアプリを PC の前面に置いてください。画面左下の丸い歯車ボタンをタップすると、表示倍率、回転、2本指操作、タップ操作、1本指でも描く（汎用スタイラス）、パームリジェクション、筆圧と固定筆圧、フローティングボタンの不透明度と位置、自己診断を設定できます。ボタンはドラッグで移動でき、設定は iPad に保存されます。拡大・回転・移動中も Apple Pencil の座標は PC 側の同じ位置に戻して送ります。2本指回転は約 1.7 度のデッドゾーンがあり、2本の指を 12 ポイントより離すと使います。</p>
-  <p class="note"><b>パームリジェクションと筆圧。</b> 「手のひらを無視する」がオンのとき、Apple Pencil が触れている間は指の操作を中止し、Apple Pencil の描画だけを受け付けます。Apple Pencil が画面に触れていなければ、1本指描画モードかどうかに関係なく、手のひらと判定した接触を無視し、手のひらを置いたまま2本指の拡大・回転・移動と2本/3本指タップを続けられます。判定は接触の大きさで行い、設定の「手のひら判定サイズ」で調整します。オフのときは大きな接触も指として扱います。筆圧は設定の「筆圧テスト・自動調整」で観測して自動設定でき、手動ではカーブと強さを変えられます。筆圧が取れないペンや筆圧が安定しないときは「筆圧が取れないペンの強さ」（5〜100%）と「常に固定筆圧で描く（筆圧を使わない）」を使います。固定筆圧はカーブを通りません。PC 側の <code>--gamma</code> は筆圧にも固定筆圧にも掛かるので通常は 1.0 に戻してください。</p>
-  <p class="note"><b>PC と iPad の版を合わせてください。</b> 0.8.0 以降の iPad アプリだけを古い PC（0.7.1 以前）に接続すると、画面は映っても、2本指/3本指タップの <code>K</code> 行を古い PC が解釈できず接続が切れます。古い PC のままなら設定でタップ操作をオフにしてください。0.11.0 の回転・パーム・1本指描画・固定筆圧は iPad 内で完結し、フレームレートの自動調整は PC 側だけで行います。</p>
+  <p class="note"><b>Tap priority.</b> A two- or three-finger gesture stays a tap until one of these boundaries is crossed: a finger moving more than 8 pt, the midpoint moving more than 8 pt, the distance between the two fingers changing more than 8 pt, or rotation changing more than 4°. Three-finger pan uses the same 8 pt centroid boundary. While no boundary is crossed, the display does not move. Once the gesture becomes a transform, no tap is sent. A tap lasts less than 0.7 seconds; four or more fingers are not a tap.</p>
+  <p class="note">Tap shortcuts require a PC running 0.8.0 or later. Keep the target application (for example Krita) in front. An older PC cannot parse <code>K undo</code> / <code>K redo</code> and disconnects. A tap cannot be recognized while Apple Pencil is touching. Rotation requires the two fingers to start more than 12 pt apart and has a 4° dead band. The round gear button at the lower left opens the settings sheet; drag it to move it. Display zoom and rotation, two-finger transforms, three-finger pan, image interpolation, undo/redo, one-finger drawing, palm rejection and size (18-60 pt, default 30 pt), pressure and fixed pressure, button opacity and position, and diagnostics are configurable. Settings are stored on the iPad. While the view is zoomed, rotated, or panned, Apple Pencil coordinates are inverse-transformed so the PC receives the same position.</p>
+  <p class="note"><b>Palm rejection and pressure.</b> With <b>Ignore palms</b> on, finger gestures stop while Apple Pencil touches the screen and only pen drawing is accepted. With Apple Pencil away, palm-classified contacts are ignored and two-finger zoom, rotation, panning, and two-/three-finger taps continue regardless of one-finger drawing mode. Palm detection uses contact radius and size comparisons; it supplements, rather than replaces, iPadOS palm rejection. Off treats large contacts as fingers. Pressure can be observed and auto-tuned in <b>Pressure test and auto-tune</b>, or adjusted with the curve and strength sliders. For frequency-less or unstable pens, set <b>Pressure for pens without force</b> (5%-100%) and <b>Always use fixed pressure (ignore force)</b>. A fixed value bypasses the iPad-side curve, but PC <code>--gamma</code> still applies; normally keep it at 1.0.</p>
+  <p class="note"><b>Keep the versions compatible.</b> A 0.8.0 or later iPad app connected to a PC at 0.7.1 or earlier shows video but disconnects on <code>K</code> lines when tapping. Disable tap gestures on the iPad if the PC cannot be updated. Version 0.12.0 keeps the FOX1 / FOX2 / AUTH / P / K protocol unchanged; rotation, palm handling, one-finger drawing, and fixed pressure are local to the iPad, and frame-rate adaptation is PC-only.</p>
 
-  <h2>ダウンロード</h2>
-  <p><a class="download" href="foxpen.zip?v=0.11.0.17" download>FoxPen 0.11.0（build 17）をダウンロード</a></p>
-  <p class="note"><code>FoxPen.swiftpm</code>（Swift Playgrounds のアプリ）と <code>FoxPen.txt</code>（1 ファイル版）の入った zip です。PC 側は下の curl か AppImage で入ります。<code>git clone</code> して <code>bash install.sh</code> でも入り、iPad の USB 接続で GUI を自動起動する <code>foxpen-watch.service</code> が有効になります。</p>
-  <p><a class="download" href="https://github.com/yomiplush/Linux-iPad-tablet-system/releases/tag/v0.11.0">サイドロード用 IPA（GitHub Release）</a></p>
-  <p class="note">Swift Playgrounds を使わずに起動するための<b>符号なし IPA</b> です。AltStore / SideStore / Sideloadly などで Apple ID 署名してインストールします。署名されていないため、そのままではインストールできません。</p>
+  <h2>Download</h2>
+  <p><a class="download" href="foxpen.zip?v=0.12.0.22" download>Download FoxPen 0.12.0 (build 22)</a></p>
+  <p class="note">Contains <code>FoxPen.swiftpm</code> (the Swift Playgrounds app) and <code>FoxPen.txt</code> (single-file version). On the PC, use the curl installer or AppImage below. <code>git clone</code> followed by <code>bash install.sh</code> also works and enables <code>foxpen-watch.service</code> to open the GUI when an iPad connects over USB.</p>
+  <p><a class="download" href="https://github.com/yomiplush/Linux-iPad-tablet-system/releases/download/v0.12.0/FoxPen-0.12.0-unsigned.ipa">Unsigned IPA (0.12.0)</a> <a href="https://github.com/yomiplush/Linux-iPad-tablet-system/releases/tag/v0.12.0">Release v0.12.0 and checksums</a></p>
+  <p class="note">The IPA runs without Swift Playgrounds but is <b>unsigned</b>. Sign it with AltStore, SideStore, Sideloadly, or another sideloading tool using your Apple ID. It cannot be installed as-is.</p>
 
-  <h3>iPad への入れ方</h3>
+  <h3>Install on the iPad</h3>
   <ol>
-    <li>Safari でこのページを開き、上のボタンで zip を保存します。</li>
-    <li>ファイル App →「ダウンロード」→ <code>foxpen.zip</code> をタップして展開します。</li>
-    <li><b>A</b>: 出てきた <code>FoxPen.swiftpm</code> をタップ（または長押し → 共有 → Swift Playgrounds）。<br>
-      <b>B</b>: 開けないときは、Swift Playgrounds で「新規 App」を作り、中身を全部消して
-      <code>FoxPen.txt</code> の全文を貼り付けます（<code>@main</code> は 1 つだけ）。</li>
-    <li><b>▶ を押して全画面実行</b>し、「USB 待機中」が出れば準備完了です。右側の App Preview の黒い画面は使いません。</li>
+    <li>Open this page in Safari and save the ZIP with the button above.</li>
+    <li>In Files, open Downloads, tap <code>foxpen.zip</code>, and extract it.</li>
+    <li><b>A</b>: Tap the resulting <code>FoxPen.swiftpm</code> (or touch and hold, then Share, then Swift Playgrounds).<br>
+      <b>B</b>: If it cannot be opened, create a new App in Swift Playgrounds, delete all its contents, and paste the complete contents of <code>FoxPen.txt</code> (only one <code>@main</code>).</li>
+    <li><b>Press ▶ and run full screen.</b> When <b>Waiting for USB</b> appears, it is ready. Do not use the black App Preview on the right.</li>
   </ol>
-  <p class="note">開けないときの定番: ダウンロード（iCloud）の中だと開めないことがあります。「この iPad 内」へ移してから開いてください。それでも駄目なら B の貼り付けが確実です。</p>
+  <p class="note">Common issue: a ZIP in iCloud Downloads may fail to open. Move it to <b>On My iPad</b>, then open it. If that still fails, use method B. If Swift Playgrounds is too old on iPadOS 16, use the IPA.</p>
 
-  <h2>Linux PC に入れる</h2>
-  <p>公開リポジトリから取得して、依存確認とインストールまでを 1 つのコマンドで行う場合:</p>
+  <h2>Install on the Linux PC</h2>
+  <p>Fetch from the public repository, check dependencies, and install in one command:</p>
   <pre><code>curl -fsSL https://raw.githubusercontent.com/yomiplush/Linux-iPad-tablet-system/main/bootstrap.sh | bash</code></pre>
-  <p class="note">依存が足りないときは sudo で入れるか尋ねます。版を固定するときは <code>... | FOXPEN_REF=v0.11.0 bash</code>、非対話で依存も入れるときは <code>... | FOXPEN_INSTALL_DEPS=1 bash</code>。<code>git clone</code> する場合は <code>bash install-deps.sh --check</code> を確認してから <code>bash install.sh</code> を実行します。</p>
-  <p><a class="download" href="https://github.com/yomiplush/Linux-iPad-tablet-system/releases/download/v0.11.0/FoxPen-USB-0.11.0-x86_64.AppImage">AppImage インストーラ（x86_64）</a> <a href="https://github.com/yomiplush/Linux-iPad-tablet-system/releases/download/v0.11.0/FoxPen-USB-0.11.0-x86_64.AppImage.sha256">sha256</a></p>
-  <pre><code>chmod +x FoxPen-USB-0.11.0-x86_64.AppImage
-./FoxPen-USB-0.11.0-x86_64.AppImage</code></pre>
-  <p class="note">AppImage は FUSE 上でアプリ本体を動かす形式ではなく、依存を確認して <code>~/.local/share/foxpen</code> へ展開・インストールするための<b>インストーラ</b>です。依存が足りなければ端末で sudo インストールするか尋ねます。<code>--check</code> で依存だけ確認、<code>--print-deps</code> でコマンドを表示、<code>FOXPEN_APPIMAGE_LAUNCH=1</code> でインストール後に GUI を起動できます。FUSE が無い環境では先頭に <code>APPIMAGE_EXTRACT_AND_RUN=1</code> を付けてください。</p>
+  <p class="note">It asks before installing missing dependencies with sudo. Pin the release with <code>... | FOXPEN_REF=v0.12.0 bash</code>; install dependencies without prompting with <code>... | FOXPEN_INSTALL_DEPS=1 bash</code>. From a clone, run <code>bash install-deps.sh --check</code> and then <code>bash install.sh</code>.</p>
+  <p><a class="download" href="https://github.com/yomiplush/Linux-iPad-tablet-system/releases/download/v0.12.0/FoxPen-USB-0.12.0-x86_64.AppImage">AppImage installer (x86_64)</a> <a href="https://github.com/yomiplush/Linux-iPad-tablet-system/releases/download/v0.12.0/FoxPen-USB-0.12.0-x86_64.AppImage.sha256">SHA-256</a></p>
+  <pre><code>chmod +x FoxPen-USB-0.12.0-x86_64.AppImage
+./FoxPen-USB-0.12.0-x86_64.AppImage</code></pre>
+  <p class="note">The AppImage is an <b>installer</b>, not an application that runs from FUSE. It checks dependencies and installs into <code>~/.local/share/foxpen</code>. It asks to install missing dependencies with sudo. Use <code>--check</code> to check dependencies only, <code>--print-deps</code> to print the install command, and <code>FOXPEN_APPIMAGE_LAUNCH=1</code> to launch the GUI after installation. Without FUSE, prefix with <code>APPIMAGE_EXTRACT_AND_RUN=1</code>.</p>
 
-  <h2>うまくいかないとき</h2>
+  <h2>Troubleshooting</h2>
   <table>
-    <tr><th>症状</th><th>見るところ</th></tr>
+    <tr><th>Symptom</th><th>Check</th></tr>
     <tr>
-      <td>「FoxPen Crashed / Build failed」と出る</td>
-      <td>0.7.0 build 11 のコンパイルエラーです。build 17 に更新し、Swift Playgrounds のウィンドウを全部閉じて iPad を再起動、FoxPen のプロジェクトを1つだけ開いて <b>▶</b> を押します。直らない場合は GitHub Release の IPA を使ってください。</td>
+      <td>"FoxPen Crashed" or "Build failed"</td>
+      <td>The old 0.7.0 build 11 did not compile. Use the 0.12.0 project or IPA, close all Swift Playgrounds windows, restart the iPad, open only this project, and press <b>▶</b>. Use the GitHub Release IPA if it persists.</td>
     </tr>
     <tr>
-      <td>iPad の右側が真っ黒、または「Preview paused」</td>
-      <td>App Preview を見ています。iPadOS 27 の Swift Playgrounds 側の不具合なので、<b>▶ を押して全画面実行</b>してください。全画面でも黒い場合は、build 17 の zip を入れ直して iPad を再起動します。それでも駄目なら GitHub Release の IPA を使ってください。</td>
+      <td>The right side is black or says "Preview paused"</td>
+      <td>That is Swift Playgrounds App Preview on iPadOS 27. <b>Press ▶ to run full screen.</b> If full screen is also black, reinstall current files, restart the iPad, and press ▶. Otherwise use the GitHub Release IPA.</td>
     </tr>
     <tr>
-      <td>49321 番が塞がっています</td>
-      <td>iPad は 49321〜49330 番のうち空いている番号で待ち受け、失敗すれば次の番号へ移ります。0.9.0 以降は全部塞がっている場合も自動で再試行します。PC は全部の番号を調べるので、通常は何もしなくて大丈夫です。それでも駄目なら iPad を再起動してください。</td>
+      <td>Port 49321 is already in use</td>
+      <td>The iPad listens on the first free port from 49321 to 49330 and moves to the next on failure. It retries automatically when all are busy. The PC scans every port, so no action is normally needed. Restart the iPad if it still fails.</td>
     </tr>
     <tr>
-      <td>2 回目に接続すると待機のままになる</td>
-      <td>PC の GUI で「開始」を押したか確認します。App Preview と全画面の両方が待受を張っている場合は、0.7.0 以降では見えている全画面の <b>接続</b> をタップすればそちらに繋がります。PC は接続を調べ直すので、iPad の「接続」ボタンが出てからタップしてください。</td>
+      <td>Connection stays in Waiting on the second try</td>
+      <td>Check that Start was pressed in the PC GUI. If App Preview and full screen both listen, tap the visible full-screen <b>Connect</b> button on 0.8.0 or later. The PC scans connections again; wait for the iPad Connect button before tapping.</td>
     </tr>
     <tr>
       <td><code>Connection refused</code></td>
-      <td>iPad の 49321〜49330 番で誰も待っていません。PC の GUI で「開始」を押したあと、PC は待ち続けます。App Preview ではなく、FoxPen を <b>▶ の全画面実行</b>で前面に置き、「USB 待機中」が出ているか確かめます。</td>
+      <td>No app is listening on iPad ports 49321-49330. After Start, the PC keeps waiting. Run FoxPen with <b>▶ full screen</b>, not App Preview, and confirm that <b>Waiting for USB</b> appears.</td>
     </tr>
     <tr>
-      <td>「接続」ボタンが出ない</td>
-      <td>PC の GUI で「開始」を押したか確認します。アプリが全画面で前面に無いか、起動直後なら、App Preview ではなく ▶ で FoxPen を開き直します。版が 0.7.0 以降なら接続要求でボタンが出ます。0.6.0 のままなら「接続」は出ず、代わりに 6 桁が表示され、PC の窓に入力する旧方式になります。</td>
+      <td>Connect button never appears</td>
+      <td>Check that Start was pressed in the PC GUI. Confirm the app is FoxPen full screen and in front; the iPad may need the Play button again. App 0.8.0 or later shows Connect. An old 0.6.0 app shows no button; enter its six-digit code in the PC window instead.</td>
     </tr>
     <tr>
-      <td>しばらくすると画面が消えて止まる</td>
-      <td>0.5.4 以前の不具合です。0.6.0 に更新すると、実行中は iPad がスリープしなくなります。</td>
+      <td>Screen turns off and stops</td>
+      <td>This was a bug in 0.5.4 and earlier. Update to 0.12.0; the app keeps the iPad awake while running.</td>
     </tr>
     <tr>
-      <td>映像が出ない</td>
-      <td><code>bash run.sh --check</code> を見ます。Wayland（niri / Hyprland / sway）は <code>grim -t jpeg - &gt; /dev/null</code>、X11 は <code>maim -q -f jpg</code> を単体で試します。依存は <code>bash install-deps.sh --check</code>、Wayland の GNOME / KDE は未対応です。</td>
+      <td>No video</td>
+      <td>Run <code>bash run.sh --check</code>. On Wayland (niri / Hyprland / sway), try <code>grim -t jpeg - &gt; /dev/null</code>; on X11, try <code>maim -q -f jpg</code>. Check dependencies with <code>bash install-deps.sh --check</code>. GNOME / KDE Wayland is unsupported.</td>
     </tr>
     <tr>
-      <td>iPadOS 16 の古い Swift Playgrounds で zip が開けない</td>
-      <td>App Store で入手できる Swift Playgrounds の版が古いと、0.11.0 の <code>.swiftpm</code> を開けないことがあります。GitHub Release の符号なし IPA を使ってください。zip はファイル App の「この iPad 内」へ移してから展開します。</td>
+      <td>Older Swift Playgrounds on iPadOS 16 cannot open the ZIP</td>
+      <td>Use the unsigned IPA from the GitHub Release. Move the ZIP into On My iPad in Files and extract it there.</td>
     </tr>
     <tr>
-      <td>古い iPad で映像・描画が重い</td>
-      <td>PC 側で <code>--fps 12</code>、<code>--quality 65</code>、<code>--scale 0.75</code>（Wayland のみ）を試します。iPad の表示倍率は1倍、PC 側の出力は回転なし・拡大率1にします。</td>
+      <td>Slow video or drawing on an older iPad</td>
+      <td>Try PC <code>--fps 12</code>, <code>--quality 65</code>, and <code>--scale 0.75</code> (Wayland only). Keep the iPad zoom at 1x and the PC output unrotated at scale 1.</td>
     </tr>
     <tr>
-      <td>フレームレートが上がらない・変動する</td>
-      <td><code>--fps</code> は上限（既定60）で、実際の fps は取得と受信確認から自動で決まります。<code>--stats</code>（GUI では実行中の表示）で取得と受信確認を分けて確認します。取得が数十 ms なら grim / maim が上限です。この検証機では grim の取得だけで p50 が約38ms（26fps）のときと約65ms（15fps）のときがありました。<code>--scale</code> を下げても取得が速くなるとは限りません。安定させたいときは <code>--fps</code> で上限を指定します。</td>
+      <td>Low or variable frame rate</td>
+      <td><code>--fps</code> is an upper limit (default 60); actual fps comes from capture and acknowledgement times. Use <code>--stats</code> (or the live GUI display) to separate them. If capture takes tens of milliseconds, grim / maim is the limit. On this reference machine grim capture alone had p50 about 38 ms (26 fps) at one time and about 65 ms (15 fps) at another. Lowering <code>--scale</code> may not speed capture. Set <code>--fps</code> if you want a stable cap.</td>
     </tr>
     <tr>
-      <td>筆圧が一定</td>
-      <td>USB-C の Apple Pencil は筆圧に非対応です。設定の「筆圧調整」→「筆圧が取れないペンの強さ」を使います。値が一定に見える・不安定なときは「常に固定筆圧で描く（筆圧を使わない）」も試します。probe で値が動くか確認し、値は動くのに線が硬い・弱いときは、設定の「筆圧テスト・自動調整」で観測して自動設定し、PC 側の <code>--gamma</code> を 1.0 に戻します。</td>
+      <td>Pressure is constant</td>
+      <td>Apple Pencil (USB-C) has no pressure sensing. Use <b>Pressure &gt; Pressure for pens without force</b> and try <b>Always use fixed pressure (ignore force)</b> if the value is unstable. Check whether pressure changes in probe. If values change but strokes are stiff or weak, use <b>Pressure test and auto-tune</b> and return PC <code>--gamma</code> to 1.0.</td>
     </tr>
     <tr>
-      <td>線がずれる</td>
-      <td>iPad の設定シートで表示をリセットします（iPad 側の拡大・回転・移動を戻します）。PC 側の出力は 1 台・出力回転なし・拡大率 1 にし、外部モニターを外すと直ることが多いです。</td>
+      <td>Strokes are offset</td>
+      <td>Use <b>Reset view</b> in the iPad settings sheet. Set the PC output to one display, no rotation, and scale 1. Remove external monitors. After changing the output layout, restart FoxPen.</td>
     </tr>
     <tr>
-      <td>途中で止まる</td>
-      <td>「開始」を押したあと通信が切れた場合、PC は自動で待受を探し直します。iPad の「接続」ボタンが出たらもう一度タップします（旧 0.6.0 アプリでは新しい 6 桁を入力）。「停止」を押して終了したときは、もう一度「開始」を押します。再開しないときは窓のログの停止理由を見ます。<code>ack</code> は iPad が受け取っていない、<code>write</code> は送信が詰まった、<code>capture</code> は画面取得（grim / maim、最大2回の再試行後）の失敗、<code>peer</code> は USB の切断です。</td>
+      <td>Stops after a while</td>
+      <td>After Start, the PC searches for the listener again when communication drops. Tap the iPad Connect button again when it appears, or enter the new six-digit code for the old app. After pressing Stop, press Start again. Read the window log's stop reason: <code>ack</code> means the iPad did not acknowledge, <code>write</code> means sending blocked, <code>capture</code> means screen capture failed after up to two retries, and <code>peer</code> means USB disconnected.</td>
     </tr>
     <tr>
-      <td>「この Wayland セッションは未対応です」と出る</td>
-      <td>GNOME / KDE Plasma の Wayland です。ログイン時に X11 セッションを選ぶか、niri / Hyprland / sway で使ってください。</td>
+      <td>"This Wayland session is not supported"</td>
+      <td>This is GNOME / KDE Plasma Wayland. Choose an X11 session at login or use niri / Hyprland / sway.</td>
     </tr>
     <tr>
-      <td>2本指/3本指タップが効かない</td>
-      <td>映像の接続が始まっているか、PC が 0.8.0 以降か、Krita など対象アプリが PC の前面か、iPad の設定でタップ操作が有効か、Apple Pencil が画面に触れていないかを確認します。古い PC のまま iPad だけ 0.8.0 以降にすると、タップの <code>K</code> 行を解釈できず接続が切れます。</td>
+      <td>Two-/three-finger taps do not work</td>
+      <td>Check that video is connected, the PC is 0.8.0 or later, the target app is in front, taps are enabled on the iPad, and Apple Pencil is not touching. If only the iPad app is newer, the old PC cannot parse <code>K</code> lines and disconnects.</td>
     </tr>
     <tr>
-      <td>2本指で回転しない</td>
-      <td>iPad アプリが 0.11.0 か、映像の接続が始まっているか、設定の「2本指で拡大・回転・移動」がオンか、2本の指を 12 ポイントより離しているか、Apple Pencil が画面に触れていないかを確認します。回転するのは iPad の表示だけで、PC 側の画面は回りません。</td>
+      <td>Two-finger rotation does not start</td>
+      <td>Check iPad app 0.12.0, active video, and <b>Two-finger zoom, rotation, and pan</b> on. Place the fingers more than 12 pt apart and lift Apple Pencil. Rotation affects only the iPad display. It begins after more than 4° of change.</td>
     </tr>
     <tr>
-      <td>パームリジェクションが効かない・指の操作が効かない</td>
-      <td>設定の「手のひらを無視する」と「手のひら判定サイズ」を確認します。Apple Pencil が触れている間は仕様上、指の操作を中止します。Apple Pencil が画面に触れていなければ、0.11.0 は1本指描画モードかどうかに関係なく、手のひらと判定した接触を無視して指の操作を続けます。オフのときは大きな接触も指として扱います。iPadOS 自体のパームリジェクションとの併用なので、OS が大きな接触を届けない場合は本アプリからは判定できません。</td>
+      <td>A tap moves the display</td>
+      <td>Keep finger movement below 8 pt and rotation below 4°. The display is not changed while a tap is still possible; crossing a threshold switches to a transform by design.</td>
     </tr>
     <tr>
-      <td>汎用スタイラス・指で描けない／2本指操作で短い線が残る</td>
-      <td>設定の「汎用スタイラス」→「1本指でも描く」をオンにします。オフのとき、指は描画に使いません。Apple Pencil は設定に関係なく描けます。1本指描画は約80ms待って始まり、2本目の指を遅れて置くと短い線が残ることがあります。手のひらを置くときは「手のひらを無視する」もオンにします。</td>
+      <td>Palm rejection or finger gestures do not work</td>
+      <td>Check <b>Ignore palms</b> and <b>Palm detection size</b>. While Apple Pencil touches, finger input stops by design. With Apple Pencil away, 0.12.0 ignores palm-classified contacts and continues finger gestures regardless of one-finger mode. Off treats large contacts as fingers. iPadOS system palm rejection also operates; contacts the system does not deliver cannot be classified here.</td>
     </tr>
     <tr>
-      <td>設定値が修復された・自己診断が NG</td>
-      <td>設定シートの「自己診断」で項目を確認し、「設定を検証して修復」を押して再実行します。筆圧カーブや表示変換が NG のままなら、筆圧と表示をリセットして再検査します。それでも直らなければアプリを再起動してください。</td>
+      <td>Generic stylus or finger cannot draw / short line during two-finger gestures</td>
+      <td>Turn on <b>Generic stylus &gt; Draw with one finger</b>. Off, fingers do not draw. Apple Pencil always draws. One-finger drawing starts after about 80 ms; placing a second finger late can leave a short line. When resting a palm, also turn on <b>Ignore palms</b>.</td>
+    </tr>
+    <tr>
+      <td>Settings were repaired or a diagnostic fails</td>
+      <td>Check each item in <b>Diagnostics</b> and press <b>Check and repair settings</b> to run it again. If the pressure curve or display transform still fails, reset pressure and reset view, then check again. Restart the app if it persists.</td>
     </tr>
   </table>
 
-  <h2>できること・できないこと</h2>
+  <h2>What it can and cannot do</h2>
   <ul>
-    <li>iPadOS 16 に更新できる iPad 全機種に対応します（iPhone は対象外）。お使いの iPad に対応する Apple Pencil 第1/第2/USB-C/Pro と、iPadOS から指タッチとして届く汎用スタイラスを使えます。</li>
-    <li>1本指描画モード（設定「汎用スタイラス」→「1本指でも描く」、既定オフ）。汎用スタイラスや指1本で描けます。Apple Pencil は設定に関係なく即時に描きます。描き始めは約0.08秒待ち、2本目の指が来たら2本指操作に切り替えます。開始後に2本目の指を置くと短い線が残ることがあります。</li>
-    <li>PC の 1 画面を複製（ミラー）。出力が 2 台あるときは <code>--output</code> で iPad に送る 1 台を選びます。</li>
-    <li>PC のマウスカーソルもミラー画像に写ります。</li>
-    <li>iPad を USB でつなぐと PC の GUI が自動で立ち上がりますが、接続は GUI の「開始」を押すまで試みません。GUI が閉じていても <code>foxpen-watch.service</code> が起動します。</li>
-    <li>「開始」後、PC は 49321〜49330 の全待受を調べ、iPad で「接続」をタップした待受だけに映像を送ります。App Preview が裏で待受を張っていても大丈夫です。</li>
-    <li>「開始」後、通信が切れたら自動で再接続し、iPad でもう一度「接続」をタップします。</li>
-    <li>iPad の表示だけをピンチズーム（1〜5 倍）、2本指回転（-180〜180 度）、2本指ドラッグで移動できます。ペンの座標はローカルの拡大・回転・移動を打ち消して PC に送ります。</li>
-    <li>パームリジェクション。オンで Apple Pencil が触れている間は指のピンチ・回転・タップを中止します。Apple Pencil が画面に触れていなければ、1本指描画モードかどうかに関係なく、手のひらと判定した接触を無視し、パームを置いたまま2本指の拡大・回転・移動と2本/3本指タップを続けます。オフのときは大きな接触も指として扱います。判定サイズは 18〜60 pt で調整でき、既定は 30 pt です。接触の大きさによる補助的な判定で、iPadOS 側のパームリジェクションを置き換える保証ではありません。</li>
-    <li>2本指タップで元に戻す（Ctrl+Z）、3本指タップでやり直す（Ctrl+Shift+Z）。PC の仮想キーボードで入力します。設定で無効にできます。</li>
-    <li>画面左下のドラッグできる歯車ボタンから設定を開けます。表示倍率、回転、2本指操作、タップ操作、1本指でも描く（汎用スタイラス）、パーム、筆圧と固定筆圧、ボタンの不透明度と位置、自己診断を変更でき、設定は iPad に保存されます。</li>
-    <li>設定値は起動時に検査して不正値を自動修復し、設定シートの自己診断で設定値（固定筆圧の範囲を含む）・筆圧カーブ・表示変換を確認できます。待受は失敗時に次のポートへ移り、全滅時はバックオフで再試行します。PC の画面取得は最大 2 回再試行して出力を検出し直し、watch は不足したセッション変数を補います（Xwayland の内部ソケットは使いません）。</li>
-    <li>PC 側は X11（maim）と Wayland の niri / Hyprland / sway（grim）に対応し、Debian/Ubuntu、Fedora、Arch、openSUSE の依存確認と curl / AppImage の導入を用意しました。</li>
-    <li>拡張（2 台目の出力）と PC 側の出力回転は 0.6 で削除しました。0.9.0 以降の回転は iPad の表示だけで、PC 側の出力回転は復活させていません。Wi-Fi は現行の平文プロトコルでは安全と品質を担保できないため実装していません。</li>
-    <li>実行中は iPad がスリープしません。前面から外れたら待受を片付け、戻ったら張り直します。</li>
-    <li>受信確認のたびに 1 枚送る（古い映像は溜めない）。PC は画面取得と受信確認の実測から目標 fps を自動で決め、<code>--fps</code> の上限（既定60）内で調整します。処理が目標より遅いフレームでは待ちを入れず、実測どおりの可変フレームレートにします。受信確認は fps の待ち時間を含めずに測ります。GUI の保存済み設定が旧既定の24なら、0.11.0 で一度だけ60へ移行します。</li>
-    <li>筆圧は iPad 側のカーブ（反応開始・最大・カーブ・強さ）を通し、PC 側の <code>--gamma</code> を掛けて 0〜4095 に正規化します。筆圧が取れないペンには固定値（5〜100%、既定50%）を送ります。固定値はカーブを通りませんが、<code>--gamma</code> は掛かります。軽い力で太くしたいときは <code>--gamma 0.7</code> も使えます。</li>
-    <li>暗号化と相互認証はありません。USB 1 本の、信頼できる端末同士で使ってください。接続ボタンのタップは、見えているアプリを選んで許可するための操作です。</li>
-    <li>旧 iPad アプリ 0.6.0 は 6 桁入力のまま使えます（PC の窓に iPad の番号を入力）。</li>
-    <li>傾き、ホバー、GNOME / KDE Plasma の Wayland、Wi-Fi、iPadOS 15 以前の iPad、iPhone は未対応。</li>
-    <li>描画遅延はまだ測っていません（<code>--stats</code> で取得と受信確認は見られます）。</li>
-    <li>テストは 110 件。iPadOS 16 でのパーム中の指操作、汎用スタイラス・1本指描画・固定筆圧、iPad 全機種、回転・パーム・筆圧テストの実機確認はまだです。</li>
+    <li>Supports every iPad that can run iPadOS 16 or later (iPhone excluded), with the compatible Apple Pencil (1st, 2nd, USB-C, Pro) and generic styluses that iPadOS reports as finger touches.</li>
+    <li>One-finger drawing mode (<b>Generic stylus &gt; Draw with one finger</b>, off by default) draws with a generic stylus or one finger. Apple Pencil draws immediately regardless. Drawing starts after about 0.08 seconds and switches to two-finger gestures if a second finger arrives; if the second finger arrives after drawing begins, a short line can remain.</li>
+    <li>Mirrors one PC display. If there are two outputs, choose the one sent to the iPad with <code>--output</code>.</li>
+    <li>The PC mouse cursor is included in the mirrored image.</li>
+    <li>USB connection opens the PC GUI automatically, but it does not connect until Start is pressed. If the GUI is closed, <code>foxpen-watch.service</code> starts it.</li>
+    <li>After Start, the PC scans all listeners from 49321 to 49330 and streams only to the listener tapped with Connect on the iPad. A background App Preview listener cannot be selected accidentally.</li>
+    <li>After a lost connection, the PC reconnects automatically; tap Connect again on the iPad.</li>
+    <li>The iPad display alone can zoom (1-5x), rotate (-180° to 180°), and pan with two fingers. Pen coordinates are inverse-transformed and sent to the PC.</li>
+    <li>Palm rejection: while Apple Pencil touches, finger gestures stop. With Apple Pencil away, palm-classified contacts are ignored so two-finger zoom, rotation, panning, and taps continue while a palm rests regardless of one-finger mode. Off treats large contacts as fingers. The size is adjustable from 18-60 pt (default 30 pt). This radius-based check supplements, and does not replace, iPadOS palm rejection.</li>
+    <li>Two-finger tap undoes (Ctrl+Z); three-finger tap redoes (Ctrl+Shift+Z) through the PC virtual keyboard. Both can be disabled. Tap priority prevents a tap from moving the display.</li>
+    <li>The draggable gear button at the lower left opens settings: zoom, rotation, two-finger transforms, three-finger pan, tap actions, one-finger drawing, palms, pressure and fixed pressure, button opacity and position, diagnostics, and connection. Settings persist on the iPad.</li>
+    <li>Settings are validated at launch and invalid values are repaired automatically. The settings sheet checks settings (including fixed-pressure range), the pressure curve, and the display transform. Failed listener binds move to the next port and back off. PC capture retries up to twice and re-detects the output. The watcher fills missing session variables (never Xwayland's internal socket).</li>
+    <li>PC supports X11 (maim) and Wayland niri / Hyprland / sway (grim), with dependency checks for Debian/Ubuntu, Fedora, Arch, and openSUSE and curl/AppImage installs.</li>
+    <li>Extended display (a second output) and PC-side output rotation were removed in 0.6. Since 0.9.0 rotation affects only the iPad display; PC output rotation has not returned. Wi-Fi is not implemented because the current plaintext protocol cannot guarantee safety and quality.</li>
+    <li>The iPad stays awake while running. When backgrounded it releases its listener and rebinds when it returns.</li>
+    <li>One frame is sent per acknowledgement (no stale video backlog). The PC sets the target fps from measured capture and acknowledgement, bounded by <code>--fps</code> (default 60). Frames slower than the target are sent without waiting, so the rate varies. Acknowledgement time excludes the fps wait. A saved GUI value of the old default 24 is migrated to 60 once.</li>
+    <li>Pressure passes through the iPad curve (start force, max force, curve, strength), then PC <code>--gamma</code> and normalization to 0-4095. Pens without force send a fixed value (5%-100%, default 50%) that bypasses the iPad curve but still receives <code>--gamma</code>. To thicken light strokes, try <code>--gamma 0.7</code>.</li>
+    <li>There is no encryption or mutual authentication. Use one trusted device over USB. The Connect button is an authorization action for the visible app, not cryptographic authentication.</li>
+    <li>The old 0.6.0 iPad app remains usable with six-digit entry into the PC window.</li>
+    <li>Not supported: tilt, hover, GNOME / KDE Plasma Wayland, Wi-Fi, iPads limited to iPadOS 15 or earlier, iPhone, and AppImage architectures other than x86_64.</li>
+    <li>Pen-to-screen drawing latency has not yet been measured (<code>--stats</code> shows capture and acknowledgement).</li>
+    <li>Tests: 113. Gesture behavior was validated on an iPad. iPadOS 16-specific device checks, generic stylus, one-finger drawing, fixed pressure, full-model coverage, and rotation/palm/pressure hardware checks are still incomplete.</li>
   </ul>
 
-  <h2>更新</h2>
+  <h2>Changes</h2>
   <ul>
-    <li><b>0.11.0</b> — Apple Pencil が画面に触れていないとき、パームと判定した接触だけでは指の操作を止めず、手のひらを置いたまま2本指の拡大・回転・移動と2本/3本指タップを使えるようにした。PC は画面取得と受信確認の実測からフレームレートを自動調整し、既定の上限を60にした。旧GUI設定の24は一度だけ60へ移行する。テストは110件。GitHub Actions の macOS 15 Intel ランナー（Xcode 16.4）で IPA をビルドし、0.11.0/build 17、MinimumOSVersion 16.0、iPad 専用、符号なしを確認して Release v0.11.0 に添付した。AppImage の同梱 PC ファイル一致と、隔離 HOME での AppImage / <code>FOXPEN_REF=v0.11.0</code> の curl 導入を確認した。iPadOS 16 実機でのパーム中の指操作は未確認。</li>
-    <li><b>0.10.0</b> — iPadOS 16 以降の iPad 全機種に対応。汎用スタイラスの1本指描画（既定オフ、約80msの待機）、手のひらを置いたままの描画、固定筆圧と「常に固定筆圧で描く」を追加。テストは 98 件。GitHub Actions で IPA（0.10.0/build 16、MinimumOSVersion 16.0）と AppImage をビルドし、Release v0.10.0 に添付した。iPadOS 16 実機での汎用スタイラス・1本指描画・固定筆圧と、iPad 全機種での動作は実機未確認。</li>
-    <li><b>0.9.0</b> — iPad アプリを 0.9.0（build 15）にし、2本指回転、パームリジェクション、筆圧カーブと筆圧テスト・自動調整、自己診断・設定の自動修復を追加。PC は画面取得の再試行と出力再検出、watch はセッション環境の補完を強化（Xwayland の内部ソケットを除外）。テストは 96 件。回転・パーム・筆圧テストは iPad 実機で未確認。GitHub Actions で IPA と AppImage をビルドし、Release v0.9.0 に添付した。Wi-Fi は実装していない。</li>
-    <li><b>0.8.0</b> — iPad アプリを 0.8.0（build 14）にし、ドラッグできる設定ボタン、ピンチズーム/2本指パン、2本指タップ=元に戻す、3本指タップ=やり直しを追加。PC に仮想キーボードを追加し、X11（maim）と sway に対応。GNOME / KDE の Wayland は未対応。curl セットアップと AppImage インストーラを追加し、GitHub Actions で IPA と AppImage をビルドして Release に添付した。Wi-Fi は平文プロトコルのため追加していない。テストは 88 件。</li>
-    <li><b>0.7.1</b> — PC の GUI は USB 接続で自動で開くが、「開始」を押すまで接続を試みないようにした。iPad アプリを 0.7.1（build 13）に上げ、符号なし IPA を再ビルドして Release に添付した。iPad アプリの機能は 0.7.0（build 12）と同じ。</li>
-    <li><b>0.7</b> — iPad の「接続」を 1 回タップするシングルアクション認証にした。PC はタップされた待受だけを選び、PC の画面の 6 桁入力欄は不要になった。旧 0.6.0 アプリは 6 桁入力の互換を残す。build 12 で認証コードの型エラーを直し、GitHub Actions で符号なし IPA をビルドして Release に添付するようにした。</li>
-    <li><b>0.6</b> — USB ミラー専用に。Wi-Fi・拡張・回転を削除し、PC のマウスカーソルを画像に含めた。iPad のスリープ抑止を復活し、iPadOS 27 では App Preview ではなく ▶ の全画面実行を使うようにした。PC は全待受から iPad 画面の番号で選び、USB 接続で GUI が自動起動、切断後は自動再接続する。</li>
-    <li><b>0.5</b> — ミラー／拡張の切り替え、回転の自動追従と固定。</li>
-    <li><b>0.4</b> — Wi-Fi (LAN) の経路。GUI のトグルで USB と切り替え、iPad 側は左上の Wi-Fi で待受を開ける。</li>
-    <li><b>0.3</b> — メニューから起動する GUI。6 桁の入力、診断、probe、権限の準備を窓で行う。</li>
-    <li><b>0.2</b> — niri 対応、送信の期限、停止理由と終了コード、<code>--check</code> と <code>--stats</code>。</li>
-    <li><b>0.1</b> — 最初の試作。ミラー表示、6 桁、JPEG 転送、仮想ペン。</li>
+    <li><b>0.12.0</b> — Full English edition. Fixed finger input by moving the settings button into UIKit; added stable contact-size palm classification, the strict 8 pt / 4° tap-priority model, continued two-finger transforms after finger-count changes, three-finger pan, and stale Pencil cleanup. Apple Pencil gestures were validated on device. Tests: 113. iPad app 0.12.0 (build 22). FOX1 / FOX2 / AUTH / P / K protocol unchanged.</li>
+    <li><b>0.11.0</b> — Finger gestures work while a palm rests when Apple Pencil is away. PC adaptive frame rate from measured capture and acknowledgement; default fps limit raised from 24 to 60, with one-time GUI setting migration. Tests: 110. IPA 0.11.0 (build 17) and AppImage attached to Release v0.11.0. iPadOS 16 palm-with-finger device checks were incomplete.</li>
+    <li><b>0.10.0</b> — Added every iPad that can run iPadOS 16 (iPhone excluded), one-finger generic-stylus drawing (about 80 ms hold), and fixed pressure. Tests: 98. IPA 0.10.0 (build 16) and AppImage attached to Release v0.10.0.</li>
+    <li><b>0.9.0</b> — iPad 0.9.0 (build 15) added two-finger rotation, palm rejection, pressure curve, pressure test and auto-tune, diagnostics, and settings repair. PC capture retry/output re-detection and watcher session environment completion. Tests: 96. IPA/AppImage attached to Release v0.9.0. Rotation, palm, and pressure test use on iPad hardware was not yet verified.</li>
+    <li><b>0.8.0</b> — iPad 0.8.0 (build 14) added the draggable settings button, pinch zoom, two-finger pan, two-finger tap undo, and three-finger tap redo. PC added a virtual keyboard plus X11 (maim) and sway support. Added curl bootstrap, AppImage installer, and dependency installers. Tests: 88. IPA/AppImage attached to Release v0.8.0.</li>
+    <li><b>0.7.1</b> — GUI opens on USB but connects only after Start. iPad 0.7.1 (build 13) rebuilt from the new source; features unchanged from 0.7.0 (build 12).</li>
+    <li><b>0.7.0</b> — Single-action authorization: tap Connect once on the iPad; PC uses only that listener. Removed the six-digit field for the new app while keeping 0.6.0 compatibility. Activated GitHub Actions unsigned IPA builds. Tests: 67. Build 12 fixed a build 11 compile error.</li>
+    <li><b>0.6.0</b> — Returned to USB mirroring only. Removed Wi-Fi, extended display, and PC-side rotation. Included the mouse cursor, kept the screen awake, switched to full-screen ▶ instead of App Preview, selected listeners by the iPad's code, reconnected automatically, and opened the GUI on USB. iPad 0.6.0 (build 10), tests: 65.</li>
+    <li><b>0.5</b> — Mirror/extended switching and automatic/fixed rotation.</li>
+    <li><b>0.4</b> — Wi-Fi (LAN) transport; GUI route switch and iPad Wi-Fi listener toggle.</li>
+    <li><b>0.3</b> — Menu-launched GUI: six-digit entry, diagnostics, probe, and permission setup in one window.</li>
+    <li><b>0.2</b> — niri support, write deadlines, stop reasons and exit codes, <code>--check</code> and <code>--stats</code>.</li>
+    <li><b>0.1</b> — First prototype: mirroring, six-digit code, JPEG transfer, and virtual pen.</li>
   </ul>
 
   <footer>
-    このページは Tailscale の中だけにあります。Authelia の 2 段階認証を通った
-    <code>plushiesdealer@gmail.com</code> 以外は開けません。Tailscale の外では 404 を返します。
+    This page is available only inside Tailscale. Access requires Authelia two-factor
+    authentication for <code>plushiesdealer@gmail.com</code>. Outside Tailscale it returns 404.
   </footer>
 </main>
 </body>

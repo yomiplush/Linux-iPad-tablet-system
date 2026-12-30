@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""iPad の USB 接続を見て FoxPen GUI を起動する常駐処理。
+"""Watch for an iPad USB connection and start the FoxPen GUI.
 
-GUI を閉じているときに iPad がつながったら、ここから GUI を起動する。
-接続の開始は GUI の「開始」ボタンを押すまで行わない。接続が続いている
-間に GUI を閉じた場合は、同じ接続では開き直さない（閉じた操作を尊重する）。
+If an iPad connects while the GUI is closed, start the GUI from here. Do not
+start a connection until the user presses Start in the GUI. If the GUI is
+closed while a connection remains, do not reopen it for the same connection
+(honor the close).
 """
 import os
 import subprocess
@@ -22,8 +23,8 @@ WAYLAND_SESSION_KEYS = WAYLAND_KEYS + (
     'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_SESSION_TYPE')
 X11_SESSION_KEYS = ('DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR',
                     'DBUS_SESSION_BUS_ADDRESS', 'XDG_SESSION_TYPE')
-# Xwayland の WAYLAND_DISPLAY は Xwayland 専用の内部ソケット（xwls-*）で、
-# 通常のWaylandクライアントを起動するための表示先ではない。
+# Xwayland's WAYLAND_DISPLAY is an internal Xwayland-only socket (xwls-*),
+# not a display for launching normal Wayland clients.
 WAYLAND_SOURCE_BLOCK = {'Xwayland'}
 COMPOSITORS = {'niri', 'Hyprland', 'sway', 'gnome-shell', 'kwin_wayland',
                'Xorg', 'Xwayland', 'weston', 'plasmashell', 'ksmserver'}
@@ -59,7 +60,7 @@ def gui_running():
 
 
 def session_kind(values):
-    """環境変数から Wayland / X11 を判定する。"""
+    """Determine Wayland or X11 from environment variables."""
     if any(values.get(key) for key in WAYLAND_KEYS):
         return 'wayland'
     if values.get('DISPLAY'):
@@ -68,7 +69,7 @@ def session_kind(values):
 
 
 def preferred_session_kind(env):
-    """GUI を起動するプロセスの環境から、使う表示方式を決める。"""
+    """Decide which display system to use from the environment of the process starting the GUI."""
     if env.get('WAYLAND_DISPLAY') or env.get('XDG_SESSION_TYPE') == 'wayland':
         return 'wayland'
     if any(env.get(key) for key in WAYLAND_KEYS[1:]):
@@ -79,7 +80,7 @@ def preferred_session_kind(env):
 
 
 def session_candidates():
-    """デスクトッププロセスの環境から、GUI に渡せる変数を集める。"""
+    """Collect variables that can be passed to the GUI from desktop process environments."""
     candidates = []
     try:
         entries = os.listdir('/proc')
@@ -109,7 +110,7 @@ def session_candidates():
 
 
 def merge_session_env(env, candidates):
-    """足りない表示環境を補う。既存の値と表示方式は変えない。"""
+    """Fill in missing display variables. Do not change existing values or the display system."""
     kind = preferred_session_kind(env)
     if kind is None:
         kinds = {session_kind(values) for _, values in candidates}
@@ -139,7 +140,7 @@ def merge_session_env(env, candidates):
 
 
 def session_env():
-    """GUI を起動するための環境。空の変数は実行中のデスクトップから補う。"""
+    """Environment for starting the GUI. Fill empty variables from the running desktop."""
     env = os.environ.copy()
     env.setdefault('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')
     return merge_session_env(env, session_candidates())

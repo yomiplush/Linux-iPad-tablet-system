@@ -6,16 +6,16 @@ SRC="$HERE/usr/share/foxpen"
 
 usage() {
     cat <<'EOF'
-FoxPen USB AppImage インストーラ
+FoxPen USB AppImage installer
 
-  （引数なし）  依存を確認し、~/.local/share/foxpen に展開・インストールする
-  --check       依存関係だけを確認する
-  --print-deps  このディストリビューション向けのコマンドを表示する
-  --help        この説明を表示する
+  (no arguments)  Check dependencies and install into ~/.local/share/foxpen
+  --check         Check dependencies only
+  --print-deps    Print the install command for this distribution
+  --help          Show this help
 
-環境変数:
-  FOXPEN_INSTALL_DEPS=1  不足パッケージを確認なしで sudo インストールする
-  FOXPEN_APPIMAGE_LAUNCH=1  インストール後に GUI を起動する
+Environment:
+  FOXPEN_INSTALL_DEPS=1  Install missing packages with sudo without asking
+  FOXPEN_APPIMAGE_LAUNCH=1  Start the GUI after installation
 EOF
 }
 
@@ -25,17 +25,17 @@ case "${1:-}" in
     --print-deps) exec bash "$SRC/install-deps.sh" --print ;;
     '') ;;
     *)
-        echo "使い方: AppImage [--help|--check|--print-deps]" >&2
+        echo "Usage: AppImage [--help|--check|--print-deps]" >&2
         exit 2
         ;;
 esac
 
 if [ "$(id -u)" -eq 0 ]; then
-    echo "root では実行しないでください。通常のデスクトップユーザーで実行します。" >&2
+    echo "Do not run as root. Run as a normal desktop user." >&2
     exit 1
 fi
 if [ ! -f "$SRC/install.sh" ]; then
-    echo "AppImage の中にコピー元が見つかりません。" >&2
+    echo "The source files were not found inside the AppImage." >&2
     exit 1
 fi
 
@@ -44,24 +44,24 @@ if ! bash "$SRC/install-deps.sh" --check; then
     if [ "${FOXPEN_INSTALL_DEPS:-0}" = "1" ]; then
         bash "$SRC/install-deps.sh" --install
     elif [ -r /dev/tty ]; then
-        printf '不足しているパッケージを sudo でインストールしますか？ [y/N] ' > /dev/tty
+        printf 'Install the missing packages with sudo? [y/N] ' > /dev/tty
         read -r answer < /dev/tty || answer=n
         case "$answer" in
             y|Y|yes|YES) bash "$SRC/install-deps.sh" --install ;;
             *)
-                echo "依存関係を入れてから、もう一度実行してください。" >&2
+                echo "Install the dependencies and run again." >&2
                 exit 1
                 ;;
         esac
     else
-        echo "依存関係が不足しています。ターミナルから実行するか、curl の導入を使ってください。" >&2
+        echo "Dependencies are missing. Run the installer from a terminal or use the curl installer." >&2
         exit 1
     fi
 fi
 
 bash "$SRC/install.sh"
 echo
-echo "FoxPen USB のインストールが完了しました。"
+echo "FoxPen USB installation complete."
 
 if [ "${FOXPEN_APPIMAGE_LAUNCH:-0}" = "1" ]; then
     if [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${DISPLAY:-}" ]; then
